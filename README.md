@@ -2,6 +2,26 @@
 
 Godot 4.7.2 项目。解压后用 Godot 打开 `project.godot`，或运行已导出的 Windows EXE。角色右键可打开陪伴、衣橱、回忆、聊天与工作及设置；关闭主窗口会回到桌宠。
 
+## 一键安装与更新（推荐）
+
+在 Windows 上打开 PowerShell，粘贴下面这一条命令并回车即可。它会自动下载最新版、安装到 `%LOCALAPPDATA%\XiaolinPet`、在桌面和开始菜单创建「小凛的日常」快捷方式，然后启动。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "iex (irm https://raw.githubusercontent.com/yuange6/xiaolin-pet/main/install.ps1)"
+```
+
+- **更新**：以后再次运行同一条命令即可。脚本会自动检测 GitHub 上的最新版本，关掉正在运行的旧程序后覆盖安装。你的 DeepSeek Key 和游戏存档会保留，不会丢失。
+- **开机自启**：把命令末尾改成 `...install.ps1)) -Startup`（需按下方"带参数运行"的方式调用）。
+- **不自动启动**：只想安装不启动，可在脚本参数里加 `-NoLaunch`。
+
+带参数运行的写法（`-Startup` 开机自启，`-NoLaunch` 只安装不启动，可同时用）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$c=(irm https://raw.githubusercontent.com/yuange6/xiaolin-pet/main/install.ps1).TrimStart([char]0xFEFF); & ([scriptblock]::Create($c)) -Startup"
+```
+
+国内网络若访问 raw.githubusercontent.com 慢，可把链接换成 `https://cdn.jsdelivr.net/gh/yuange6/xiaolin-pet@main/install.ps1`。也可直接到 Releases 页面手动下载 `XiaolinPet-4.2-Windows.zip` 解压后双击 `启动小凛.cmd`。
+
 ## 桌宠功能
 
 - 10 套服装、24 件饰品；桌面巡游、拖动、摸头、喂点心、休息、整理毛发等互动。

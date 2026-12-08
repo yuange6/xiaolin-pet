@@ -114,16 +114,32 @@ try {
     }
 
     # ---------- 5. 关闭旧版本进程（更新时必须，否则文件被占用） ----------
-    $old = Get-Process -Name XiaolinPet,XiaolinChatBridge -ErrorAction SilentlyContinue
-    if ($old) {
-        Info "检测到正在运行的旧版本，正在关闭..."
-        $old | Stop-Process -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Milliseconds 800
+    foreach ($procName in @('XiaolinPet', 'XiaolinChatBridge')) {
+        $procs = @(Get-Process -Name $procName -ErrorAction SilentlyContinue)
+        foreach ($proc in $procs) {
+            Info "检测到正在运行的 $procName（PID $($proc.Id)），正在关闭..."
+            try { Stop-Process -Id $proc.Id -Force -ErrorAction Stop } catch { }
+        }
+    }
+    # 等待进程真正退出，最多 5 秒
+    for ($i = 0; $i -lt 10; $i++) {
+        $still = @(Get-Process -Name XiaolinPet,XiaolinChatBridge -ErrorAction SilentlyContinue)
+        if ($still.Count -eq 0) { break }
+        Start-Sleep -Milliseconds 500
     }
 
     # ---------- 6. 覆盖安装（合并复制，保留 deepseek-key.dpapi） ----------
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-    Copy-Item -Path (Join-Path $inner '*') -Destination $InstallDir -Recurse -Force
+    $copied = $false
+    for ($i = 0; $i -lt 5 -and -not $copied; $i++) {
+        try {
+            Copy-Item -Path (Join-Path $inner '*') -Destination $InstallDir -Recurse -Force -ErrorAction Stop
+            $copied = $true
+        } catch {
+            if ($i -eq 4) { Fail "覆盖安装失败：$($_.Exception.Message)" }
+            Start-Sleep -Milliseconds 800
+        }
+    }
     Ok "程序已安装到 $InstallDir（$ReleaseTag）"
 
     # ---------- 7. 快捷方式：已存在则不动，指向固定安装目录 ----------
