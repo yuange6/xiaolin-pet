@@ -6,49 +6,103 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$ZipName    = 'XiaolinPet-4.2-Windows.zip'
 $Repo       = 'yuange6/xiaolin-pet'
-$Release    = 'v4.2'
-$BaseUrl    = "https://github.com/$Repo/releases/download/$Release"
 $InstallDir = Join-Path $env:LOCALAPPDATA 'XiaolinPet'
 
 function Info($m) { Write-Host "[小凛安装] $m" -ForegroundColor Cyan }
 function Ok($m)   { Write-Host "[小凛安装] $m" -ForegroundColor Green }
 function Fail($m) { throw $m }
 
+# ---------- 1. 确定要安装的版本与下载地址 ----------
+$ReleaseTag = ''
+$ZipName    = ''
+$DownloadUrl = ''
+$SumUrl     = ''
+
+if ($LocalZip -and (Test-Path -LiteralPath $LocalZip)) {
+    Info "使用本地安装包：$LocalZip"
+} else {
+    # 通过 releases/latest 的重定向拿最新 tag（不依赖 API，无速率限制）
+    try {
+        $req = [System.Net.HttpWebRequest]::Create("https://github.com/$Repo/releases/latest")
+        $req.Method = 'GET'
+        $req.AllowAutoRedirect = $false
+        $req.UserAgent = 'xiaolin-installer'
+        try {
+            $resp = $req.GetResponse()
+        } catch [System.Net.WebException] {
+            # 关闭重定向时 302 会抛异常，响应对象里带着 Location
+            $resp = $_.Exception.Response
+        }
+        $loc = ''
+        if ($resp) {
+            try { $loc = [string]$resp.Headers['Location'] } catch { $loc = '' }
+            if (-not $loc) { $loc = [string]$resp.ResponseUri.AbsoluteUri }
+            $resp.Close()
+        }
+        if ($loc -match '/releases/tag/([^/?#]+)') {
+            $ReleaseTag = $Matches[1]
+        } else {
+            throw '无法解析版本号'
+        }
+        Info "发现最新版本：$ReleaseTag"
+    } catch {
+        Info "无法查询最新版本，使用固定版本 v4.2"
+        $ReleaseTag = 'v4.2'
+    }
+    # 安装包命名规则：XiaolinPet-<去掉v的版本号>-Windows.zip
+    $ver      = $ReleaseTag.TrimStart('v')
+    $ZipName  = "XiaolinPet-$ver-Windows.zip"
+    $base     = "https://github.com/$Repo/releases/download/$ReleaseTag"
+    $DownloadUrl = "$base/$ZipName"
+    $SumUrl      = "$base/SHA256SUMS.txt"
+}
+
 $tmp = Join-Path $env:TEMP ("xiaolin-install-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp -Force | Out-Null
 
 try {
-    $zip = Join-Path $tmp $ZipName
+    # ---------- 2. 获取安装包 ----------
+    $zip = Join-Path $tmp $(if ($ZipName) { $ZipName } else { 'xiaolin.zip' })
     if ($LocalZip -and (Test-Path -LiteralPath $LocalZip)) {
-        Info "使用本地安装包：$LocalZip"
         Copy-Item -LiteralPath $LocalZip -Destination $zip -Force
     } else {
         Info "正在下载安装包（约 136 MB），请稍候..."
-        Invoke-WebRequest -Uri "$BaseUrl/$ZipName" -OutFile $zip -UseBasicParsing
+        Invoke-WebRequest -Uri $DownloadUrl -OutFile $zip -UseBasicParsing
         Ok "下载完成"
     }
 
-    # 校验清单下载失败不阻断安装，只跳过校验
+    # ---------- 3. 校验（清单拿不到就跳过） ----------
     $expected = @{}
-    try {
-        $sumText = (Invoke-WebRequest -Uri "$BaseUrl/SHA256SUMS.txt" -UseBasicParsing).Content
-        foreach ($line in ($sumText -split "`r?`n")) {
-            if ($line -match '^\s*([0-9a-fA-F]{64})\s+(.+?)\s*$') {
-                $expected[$Matches[2].Trim()] = $Matches[1].ToLowerInvariant()
+    if ($SumUrl) {
+        try {
+            $sumText = (Invoke-WebRequest -Uri $SumUrl -UseBasicParsing).Content
+            foreach ($line in ($sumText -split "`r?`n")) {
+                if ($line -match '^\s*([0-9a-fA-F]{64})\s+(.+?)\s*$') {
+                    $expected[$Matches[2].Trim()] = $Matches[1].ToLowerInvariant()
+                }
             }
+        } catch {
+            Info "未能获取校验清单，跳过校验"
         }
-    } catch {
-        Info "未能获取校验清单，跳过校验"
     }
 
-    Info "正在解压到 $InstallDir"
+    # ---------- 4. 解压 ----------
     $unpack = Join-Path $tmp 'unpack'
     Expand-Archive -LiteralPath $zip -DestinationPath $unpack -Force
-    $inner = Join-Path $unpack 'XiaolinPet-4.2-Windows'
-    if (-not (Test-Path -LiteralPath $inner)) { $inner = $unpack }
-
+    # 找出真正装着 EXE 的那一层目录（zip 内可能有一层同名文件夹）
+    $inner = $unpack
+    if (Test-Path -LiteralPath (Join-Path $unpack 'XiaolinPet.exe')) {
+        $inner = $unpack
+    } else {
+        $candidates = @(Get-ChildItem -LiteralPath $unpack -Directory -Recurse)
+        foreach ($c in $candidates) {
+            if (Test-Path -LiteralPath (Join-Path $c.FullName 'XiaolinPet.exe')) {
+                $inner = $c.FullName
+                break
+            }
+        }
+    }
     foreach ($exe in @('XiaolinPet.exe', 'XiaolinChatBridge.exe')) {
         $p = Join-Path $inner $exe
         if (-not (Test-Path -LiteralPath $p)) { Fail "安装包缺少 $exe" }
@@ -59,38 +113,54 @@ try {
         }
     }
 
+    # ---------- 5. 关闭旧版本进程（更新时必须，否则文件被占用） ----------
+    $old = Get-Process -Name XiaolinPet,XiaolinChatBridge -ErrorAction SilentlyContinue
+    if ($old) {
+        Info "检测到正在运行的旧版本，正在关闭..."
+        $old | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 800
+    }
+
+    # ---------- 6. 覆盖安装（合并复制，保留 deepseek-key.dpapi） ----------
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
     Copy-Item -Path (Join-Path $inner '*') -Destination $InstallDir -Recurse -Force
-    Ok "程序已安装到 $InstallDir"
+    Ok "程序已安装到 $InstallDir（$ReleaseTag）"
 
+    # ---------- 7. 快捷方式：已存在则不动，指向固定安装目录 ----------
     $launcher = Join-Path $InstallDir '启动小凛.cmd'
     if (-not (Test-Path -LiteralPath $launcher)) { Fail '找不到启动脚本' }
 
     $shell = New-Object -ComObject WScript.Shell
-    $icon = Join-Path $InstallDir 'XiaolinPet.exe'
-    $targets = @(
-        (Join-Path ([Environment]::GetFolderPath('Desktop')) '小凛的日常.lnk'),
-        (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\小凛的日常.lnk')
-    )
-    if ($Startup) {
-        $targets += (Join-Path ([Environment]::GetFolderPath('Startup')) '小凛的日常.lnk')
+    $icon  = Join-Path $InstallDir 'XiaolinPet.exe'
+    $desktopLnk = Join-Path ([Environment]::GetFolderPath('Desktop')) '小凛的日常.lnk'
+    $menuLnk    = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\小凛的日常.lnk'
+    foreach ($lnk in @($desktopLnk, $menuLnk)) {
+        if (-not (Test-Path -LiteralPath $lnk)) {
+            $sc = $shell.CreateShortcut($lnk)
+            $sc.TargetPath = $launcher
+            $sc.WorkingDirectory = $InstallDir
+            $sc.IconLocation = "$icon,0"
+            $sc.Description = '小凛的日常 · Windows 桌宠'
+            $sc.Save()
+        }
     }
-    foreach ($lnk in $targets) {
-        $sc = $shell.CreateShortcut($lnk)
+    if ($Startup) {
+        $startupLnk = Join-Path ([Environment]::GetFolderPath('Startup')) '小凛的日常.lnk'
+        $sc = $shell.CreateShortcut($startupLnk)
         $sc.TargetPath = $launcher
         $sc.WorkingDirectory = $InstallDir
         $sc.IconLocation = "$icon,0"
-        $sc.Description = '小凛的日常 · Windows 桌宠'
         $sc.Save()
+        Ok '已设置开机自启'
     }
-    Ok "已创建桌面和开始菜单快捷方式$(if ($Startup) {'，并已设置开机自启'})"
 
+    # ---------- 8. 启动 ----------
     if (-not $NoLaunch) {
         Info "正在启动小凛..."
         Start-Process -FilePath $launcher -WorkingDirectory $InstallDir
         Ok '小凛已启动'
     }
-    Ok '安装完成！以后从桌面图标「小凛的日常」启动即可。'
+    Ok '完成！以后每次运行同一条命令即可升级到最新版，Key 和存档都不会丢。'
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
