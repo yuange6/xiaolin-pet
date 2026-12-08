@@ -1,0 +1,10 @@
+.godot/
+build/
+templates/
+*.log
+*.pck
+*.exe
+*.zip
+.env
+__pycache__/
+*.pyc
