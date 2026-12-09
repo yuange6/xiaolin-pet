@@ -155,7 +155,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(404, {"error": "接口不存在"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 250000:
+            if not 0 < size <= 400000:
                 raise ValueError("请求大小不合法")
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
