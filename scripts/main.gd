@@ -352,6 +352,7 @@ func send_chat():
    chat_history.append({"role":"user","content":message})
    chat_history.append({"role":"assistant","content":str(data.get("reply",""))})
    if chat_history.size()>12: chat_history=chat_history.slice(chat_history.size()-12)
+   apply_chat_action(str(data.get("action","")));apply_chat_emotion(str(data.get("emotion","")))
    chat_status.text="已回复 · "+str(data.get("provider","本机"))
   else:
    var error="连接失败或模型不可用"

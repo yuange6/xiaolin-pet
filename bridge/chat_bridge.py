@@ -155,7 +155,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(404, {"error": "接口不存在"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 96000:
+            if not 0 < size <= 250000:
                 raise ValueError("请求大小不合法")
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
@@ -174,6 +174,17 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(content, str) or len(content) > 4000:
                     raise ValueError("会话内容过长")
                 clean.append({"role": item["role"], "content": content})
+            # Keep the most recent turns within a local context budget, even
+            # when the UI has twelve long Chinese messages in its history.
+            bounded = []
+            remaining = 16000
+            for item in reversed(clean):
+                if remaining <= 0:
+                    break
+                content = item["content"][-remaining:]
+                bounded.append({"role": item["role"], "content": content})
+                remaining -= len(content)
+            clean = list(reversed(bounded))
             state = data.get("state", {})
             if not isinstance(state, dict) or len(json.dumps(state, ensure_ascii=False)) > 10000:
                 raise ValueError("状态上下文不合法")

@@ -51,6 +51,12 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(status,200); self.assertEqual(reply["action"],"stretch")
             self.assertIn('"energy": 80',model.call_args.args[0][0]["content"])
             self.assertIn("四脚",model.call_args.args[0][0]["content"])
+    def test_long_chinese_history_is_bounded(self):
+        history = [{"role": "user" if i % 2 == 0 else "assistant", "content": "长" * 4000} for i in range(12)]
+        with patch.object(bridge, "model_reply", return_value=("好", "mock")) as model:
+            self.assertEqual(self.post({"message": "继续", "history": history})[0], 200)
+            messages = model.call_args.args[0][1:-1]
+            self.assertLessEqual(sum(len(item["content"]) for item in messages), 16000)
     def test_network_failure_is_recoverable(self):
         with patch.object(bridge,"model_reply",side_effect=TimeoutError()):
             self.assertEqual(self.post({"message":"你好"})[0],503)
