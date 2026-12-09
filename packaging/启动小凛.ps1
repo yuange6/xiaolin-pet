@@ -1,3 +1,9 @@
+﻿param([switch]$Preview)
+if($Preview){
+ $previewData=Join-Path $env:LOCALAPPDATA 'XiaolinPetPreview/UserData'
+ New-Item -ItemType Directory -Path $previewData -Force | Out-Null
+ $env:APPDATA=$previewData
+}
 $ErrorActionPreference = 'Stop'
 $bridgePath = Join-Path $PSScriptRoot 'XiaolinChatBridge.exe'
 $petPath = Join-Path $PSScriptRoot 'XiaolinPet.exe'

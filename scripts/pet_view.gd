@@ -29,7 +29,7 @@ const POSE_ANCHORS={
 func accessory_pose(outfit_index: int, running: bool) -> String:
  if running: return "run"
  if outfit_index==3 or pet_state=="sleep": return "sleep"
- if outfit_index==2 or pet_state in ["hover","sit","icon_watch","dizzy","winded"]: return "sit"
+ if outfit_index==2 or pet_state in ["hover","sit","work","slack","drink","icon_watch","dizzy","winded"]: return "sit"
  if outfit_index==1: return "happy"
  return "front"
 func accessory_anchor(slot: String, kind: String, running: bool) -> Vector2:
@@ -79,14 +79,14 @@ func _draw():
  if dragging: draw_set_transform(Vector2(108,100),tilt,Vector2.ONE)
  var shift=Vector2(-108,-100) if dragging else Vector2.ZERO
  var id=str(appearance.get("outfit",""))
- var running=pet_state in ["walk","float","follow","drag","flee","shelter"]
+ var running=pet_state in ["walk","jog","sprint","float","follow","drag","flee","shelter"]
  var outfit_index=0
  if id!="" and not Catalog.item(id).is_empty():
   var index=0
   var extra_index=-1
   if running: index=4+(pose.y%4)
   elif pet_state=="sleep": index=3
-  elif pet_state in ["hover","sit","icon_watch","dizzy","winded"]: index=2
+  elif pet_state in ["hover","sit","work","slack","drink","icon_watch","dizzy","winded"]: index=2
   elif pet_state in ["pet","soothe","feed","greet","ear","play","paw"] or emotion=="joy": index=1
   if not running:
    if pet_state=="sulk" or (pet_state=="idle" and emotion=="anger"): extra_index=1
@@ -137,6 +137,13 @@ func _draw():
  if pet_state=="dizzy" or dizziness>=35:
   for i in range(3):
    var a=elapsed*2+i*TAU/3;draw_circle(Vector2(110,62)+Vector2(cos(a)*27,sin(a)*7),2.3,Color("d5e7ff"))
+ if pet_state=="drink":
+  draw_style_box(bowl_style(),Rect2(140,225,48,18))
+  draw_line(Vector2(144,229),Vector2(184,229),Color("93deff"),3)
+  draw_circle(Vector2(152,217+sin(elapsed*7)*3),2,Color("93deff"))
+ if pet_state in ["work","slack"]:
+  draw_colored_polygon(PackedVector2Array([Vector2(143,213),Vector2(174,210),Vector2(191,220),Vector2(162,226)]),Color("c7e9ee"))
+  draw_line(Vector2(163,215),Vector2(168+sin(elapsed*4)*3,200),Color("88b9d4"),2)
  if pet_state=="winded":
   draw_arc(Vector2(147,153),7,-.7,1,12,Color(.7,.88,1,.5+sin(elapsed*4)*.2),1.4)
  if pet_state=="sleep":
@@ -148,3 +155,6 @@ func _draw():
   for i in range(4):
    var angle=elapsed+i*TAU/4; var p=Vector2(108,140)+Vector2(cos(angle)*70,sin(angle)*65)
    draw_line(p-Vector2(3,0),p+Vector2(3,0),Color("daf7ff"),1.5); draw_line(p-Vector2(0,3),p+Vector2(0,3),Color("daf7ff"),1.5)
+
+func bowl_style() -> StyleBoxFlat:
+ var result=StyleBoxFlat.new();result.bg_color=Color("3e819c");result.set_corner_radius_all(7);return result

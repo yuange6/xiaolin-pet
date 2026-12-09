@@ -1,5 +1,6 @@
 class_name PetBody
 extends RefCounted
+const Life=preload("res://scripts/life.gd")
 var last_velocity=Vector2.ZERO
 var recent_shakes=0
 var shake_window=0.0
@@ -16,12 +17,13 @@ func drag(stats: Dictionary,delta: Vector2,dt: float):
 func release():
  last_velocity=Vector2.ZERO;recent_shakes=0;shake_window=0
 func tick(stats: Dictionary,dt: float,state: String,held=false):
+ if stats.has("life"): Life.tick(stats,dt,state,held)
  var p=stats.pet
- var running=state in ["walk","flee","follow","play","paw"] and not held
+ var running=state in ["walk","jog","sprint","flee","follow","play","paw"] and not held
  var floating=state=="float" and not held
  var resting=state in ["sit","sleep","hover","dizzy","winded","soothe"]
  if running:
-  p.fatigue=minf(100,float(p.fatigue)+dt*(1.1 if state in ["follow","play"] else .7))
+  p.fatigue=minf(100,float(p.fatigue)+dt*(1.8 if state=="sprint" else 1.2 if state=="jog" else 1.1 if state in ["follow","play"] else .7))
   stats.energy=maxf(0,float(stats.energy)-dt*.028)
  elif floating:
   p.fatigue=minf(100,float(p.fatigue)+dt*.24);stats.energy=maxf(0,float(stats.energy)-dt*.012)

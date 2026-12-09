@@ -4,6 +4,8 @@ extends RefCounted
 const SIZE=Vector2(216,252)
 const FEET=248.0
 const ACTIONS=["idle","walk","look","groom","stretch","sit"]
+const Utility=preload("res://scripts/utility.gd")
+var utility=Utility.new()
 var rng=RandomNumberGenerator.new()
 var pos=Vector2.ZERO
 var velocity=Vector2.ZERO
@@ -101,6 +103,7 @@ func active_discovery(dt: float,quiet: bool):
   active_seconds=0; discovery_after=rng.randf_range(65,140)
   events.append({"type":"discovery"})
 func tick(dt: float,areas: Array,windows: Array,mouse: Vector2,stats: Dictionary,options: Dictionary):
+ utility.advance(dt)
  var before_tick=pos
  var elapsed=minf(maxf(dt,0),.25)
  if previous_mouse.is_finite(): pointer_speed=mouse.distance_to(previous_mouse)/maxf(elapsed,.001)
@@ -164,11 +167,11 @@ func step(dt: float,areas: Array,windows: Array,mouse: Vector2,stats: Dictionary
    discovered_icons[str(icon_target.get("id",""))]=true
    if discovered_icons.size()>12: discovered_icons.clear()
    icon_target={}; change("idle",3)
-  elif quiet or not roam or (options.get("working",false) and options.get("office",true)): change("sit",rng.randf_range(6,12))
+  elif (quiet or not roam or (options.get("working",false) and options.get("office",true))) and not stats.has("life"): change("sit",rng.randf_range(6,12))
   else: decide(stats,options)
- if quiet and state in ["walk","look","groom","stretch","float","hover","icon_watch","flee","shelter","follow"]:
+ if quiet and state in ["walk","jog","sprint","look","groom","stretch","float","hover","icon_watch","flee","shelter","follow"]:
   change("sit",5)
- if not roam and state in ["walk","flee","shelter"]: change("idle",6)
+ if not roam and state in ["walk","jog","sprint","flee","shelter"]: change("idle",6)
  # Working pointer avoidance has hysteresis: one short retreat, then a long cooldown.
  var office=bool(options.get("office",true))
  var foreground=options.get("work_rect",Rect2())
@@ -202,8 +205,8 @@ func step(dt: float,areas: Array,windows: Array,mouse: Vector2,stats: Dictionary
   velocity=Vector2.ZERO; grounded=false
   return
  desired_speed=0
- if state in ["walk","flee","shelter"] and not quiet and roam:
-  var speed=110 if state=="flee" else 68 if state=="walk" else 82
+ if state in ["walk","jog","sprint","flee","shelter"] and not quiet and roam:
+  var speed=165 if state=="sprint" else 110 if state in ["flee","jog"] else 68 if state=="walk" else 82
   desired_speed=direction*speed*scale_factor
   if stats.hunger<20: desired_speed*=.7
   desired_speed*=clampf(1-fatigue/140,.45,1)
@@ -214,6 +217,13 @@ func step(dt: float,areas: Array,windows: Array,mouse: Vector2,stats: Dictionary
  if absf(velocity.x)>8: stats.energy=maxf(0,stats.energy-dt*.0015)
  physics(dt,areas,windows if edges else [])
 func decide(stats: Dictionary,options: Dictionary):
+ var selected=utility.choose(stats,options,rng)
+ if selected not in ["legacy","explore"]:
+  if selected=="sleep": sleep_now(str(stats.get("life",{}).get("mode","free"))=="sleep");return
+  if selected in ["feed","drink"]: events.append({"type":"need_action","action":selected})
+  change(selected,12 if selected in ["jog","work","slack"] else 6 if selected in ["sit","walk","look"] else 3.5)
+  if selected in ["walk","jog"]: direction=rng.randi_range(0,1)*2-1
+  return
  if grounded and stats.energy<25: sleep_now(false); return
  var traits=stats.get("personality",[0,0,0]); var curious=float(traits[2])/maxf(1,float(traits[0]+traits[1]+traits[2]))
  var friendly=float(traits[1])/maxf(1,float(traits[0]+traits[1]+traits[2]))
@@ -258,7 +268,7 @@ func physics(dt: float,areas: Array,windows: Array):
  else: velocity.y=0
  pos+=velocity*dt
  # Turn before walking off a window ledge, without teleporting across it.
- if grounded and support_id!="" and state in ["walk","flee","shelter"]:
+ if grounded and support_id!="" and state in ["walk","jog","sprint","flee","shelter"]:
   var left=support_rect.position.x-56*scale_factor+8*scale_factor
   var right=support_rect.end.x-160*scale_factor-8*scale_factor
   if pos.x<left and velocity.x<0: direction=1; pos.x=maxf(pos.x,left); velocity.x=0
@@ -304,14 +314,14 @@ func drag_motion(delta: Vector2,dt: float):
 func frame_info() -> Vector2i:
  var row=0; var frame=0
  match state:
-  "walk","float","follow","flee","shelter": row=1 if direction>0 else 2; frame=int(state_time*10)%8
+  "walk","jog","sprint","float","follow","flee","shelter": row=1 if direction>0 else 2; frame=int(state_time*10)%8
   "sleep": row=7; frame=3
   "pet","soothe": row=5; frame=mini(7,int(state_time*3))
   "feed": row=6; frame=int(state_time*3)%6
   "groom": row=8; frame=int(state_time*3)%6
   "stretch","play","paw": row=4; frame=mini(4,int(state_time*2))
   "look": row=9; frame=gaze_frame
-  "sit","hover","icon_watch","winded": row=4; frame=0
+  "sit","work","slack","drink","hover","icon_watch","winded": row=4; frame=0
   "dizzy": row=10;frame=int(state_time*2)%4
   "ear": row=3; frame=int(state_time*7)%4
   "tail","sulk": row=10; frame=int(state_time*4)%8
@@ -326,4 +336,4 @@ func frame_info() -> Vector2i:
   elif emotion_tag=="joy": row=3; frame=int(state_time*4)%4
  return Vector2i(row,frame)
 func state_label() -> String:
- return {"idle":"陪伴中","walk":"散步","float":"冰晶巡游","hover":"停在冰晶上","icon_watch":"好奇地观察图标","follow":"追着你玩","sleep":"安静睡眠","look":"看着你","groom":"整理毛发","stretch":"伸伸懒腰","sit":"靠边休息","play":"玩耍","feed":"吃点心","pet":"享受摸摸头","drag":"跟着你跑","greet":"开心回应","dizzy":"晕乎乎地缓一会儿","winded":"跑累了休息","flee":"让开鼠标","shelter":"靠边让你工作"}.get(state,"陪伴中")
+ return {"idle":"陪伴中","walk":"散步","jog":"慢跑","sprint":"短跑","drink":"喝水","work":"陪伴工作","slack":"偷偷摸鱼","float":"冰晶巡游","hover":"停在冰晶上","icon_watch":"好奇地观察图标","follow":"追着你玩","sleep":"安静睡眠","look":"看着你","groom":"整理毛发","stretch":"伸伸懒腰","sit":"靠边休息","play":"玩耍","feed":"吃点心","pet":"享受摸摸头","drag":"跟着你跑","greet":"开心回应","dizzy":"晕乎乎地缓一会儿","winded":"跑累了休息","flee":"让开鼠标","shelter":"靠边让你工作"}.get(state,"陪伴中")

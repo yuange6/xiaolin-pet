@@ -1,15 +1,21 @@
 extends Node
+const Memory=preload("res://scripts/memory.gd")
+const Life=preload("res://scripts/life.gd")
 const Catalog=preload("res://scripts/catalog.gd")
 const Emotion=preload("res://scripts/emotion.gd")
 const PATH="user://save.json"
 var data: Dictionary
+var deleted_memory_ids: Array=[]
 var notice=""
 var timer=0.0
 var rng=RandomNumberGenerator.new()
 func fresh() -> Dictionary:
- return {"version":5,"gold":80,"food":8,"bond":0,"mood":85.0,"hunger":85.0,"energy":90.0,"personality":[0,0,0],"quiet":false,"last":Time.get_unix_time_from_system(),"playtime":0.0,"collections":{},"pet_diary":[],"owned":[],"wear":{"outfit":"","head":"","neck":"","brooch":""},"emotion":Emotion.fresh(),"pet":{"roam":true,"office":true,"edges":true,"whole_screen":true,"icons":true,"scale":1.0,"position":[],"sleep":false,"discoveries":0,"last_discovery":0.0,"snack_day":"","last_pet":0.0,"last_touch":0.0,"focus_end":0.0,"favorite_spot":[],"snack_choice":0,"tastes":[0,0,0],"interactions":0,"first_day":Time.get_date_string_from_system(),"last_day":"","days":0,"dizziness":0.0,"fatigue":0.0,"body_weight":50.0,"last_outfit_change":0.0,"outfit_recent":[],"new_outfit":""},"legacy":{}}
+ return {"version":5,"props":{},"memories":[],"life_schema":1,"life":Life.fresh(),"gold":80,"food":8,"bond":0,"mood":85.0,"hunger":85.0,"energy":90.0,"personality":[0,0,0],"quiet":false,"last":Time.get_unix_time_from_system(),"playtime":0.0,"collections":{},"pet_diary":[],"owned":[],"wear":{"outfit":"","head":"","neck":"","brooch":""},"emotion":Emotion.fresh(),"pet":{"roam":true,"office":true,"edges":true,"whole_screen":true,"icons":true,"scale":1.0,"position":[],"sleep":false,"discoveries":0,"last_discovery":0.0,"snack_day":"","last_pet":0.0,"last_touch":0.0,"focus_end":0.0,"favorite_spot":[],"snack_choice":0,"tastes":[0,0,0],"interactions":0,"first_day":Time.get_date_string_from_system(),"last_day":"","days":0,"dizziness":0.0,"fatigue":0.0,"body_weight":50.0,"last_outfit_change":0.0,"outfit_recent":[],"new_outfit":""},"legacy":{}}
 func _ready():
  rng.randomize(); data=fresh()
+ if FileAccess.file_exists("user://memory-deleted.json"):
+  var parser=JSON.new()
+  if parser.parse(FileAccess.get_file_as_string("user://memory-deleted.json"))==OK and parser.data is Array:deleted_memory_ids=parser.data.filter(func(id):return id is String).slice(-10000)
  var loaded=read_file(PATH)
  if loaded.is_empty():
   loaded=read_file(PATH+".bak")
@@ -18,11 +24,13 @@ func _ready():
  var hours=clampf((Time.get_unix_time_from_system()-float(data.last))/3600,0,168)
  # Offline absence is rest, never a relationship penalty.
  data.energy=minf(100,data.energy+hours*8)
+ data.life.stress=maxf(0,float(data.life.stress)-hours*4)
  data.pet.dizziness=maxf(0,float(data.pet.dizziness)-hours*10800)
  data.pet.fatigue=maxf(0,float(data.pet.fatigue)-hours*7200)
  data.emotion.anger=maxf(0,data.emotion.anger-hours*30)
  restock(); var today=Time.get_date_string_from_system()
  if data.pet.last_day!=today: data.pet.last_day=today; data.pet.days+=1
+ roll_day()
 func numeric(value,default_value: float=0) -> float:
  if (value is float or value is int) and is_finite(float(value)): return float(value)
  return default_value
@@ -40,6 +48,17 @@ func sanitize(old: Dictionary) -> Dictionary:
  p.outfit_recent=p.outfit_recent.filter(func(id):return id is String and (id=="" or Catalog.slot(id)=="outfit")).slice(-3)
  if p.new_outfit not in d.owned: p.new_outfit=""
  p.dizziness=clampf(numeric(p.dizziness),0,100);p.fatigue=clampf(numeric(p.fatigue),0,100);p.body_weight=clampf(numeric(p.body_weight,50),0,100)
+ var props={}
+ for key in d.props:
+  var point=d.props[key]
+  if key not in ["bed","sofa","water","food","desk","book","computer","scale","mat","treadmill"] or not point is Array or point.size()!=2:continue
+  if not (point[0] is int or point[0] is float) or not (point[1] is int or point[1] is float):continue
+  if is_finite(float(point[0])) and is_finite(float(point[1])):props[key]=[clampf(float(point[0]),-100000,100000),clampf(float(point[1]),-100000,100000)]
+ d.props=props
+ d.memories=Memory.clean(d.memories).filter(func(entry):return entry.id not in deleted_memory_ids)
+ d.life=Life.clean(d.life)
+ # Existing body weight becomes the baseline of the new energy ledger.
+ if not old.has("life"): d.life.energy_balance=(float(p.body_weight)-50)/float(Life.settings().weight_per_energy)
  d.pet=p; d.pet.scale=clampf(numeric(p.scale,1),.75,1.5)
  for key in ["position","favorite_spot"]:
   if p[key].size()!=2 or not (p[key][0] is float or p[key][0] is int) or not (p[key][1] is float or p[key][1] is int): p[key]=[]
@@ -96,7 +115,7 @@ func pet_care(kind: String) -> Dictionary:
  if is_feed:
   if data.hunger>95: return {"ok":false,"text":"吃饱啦，点心留着下次。"}
   if data.food<1: return {"ok":false,"text":"先歇一歇，明天还有点心。"}
-  data.food-=1; data.hunger=minf(100,data.hunger+25); data.pet.body_weight=minf(100,float(data.pet.body_weight)+5); data.personality[0]+=1
+  Life.feed(data,["biscuit","fruit","milk"][int(data.pet.snack_choice)]); data.personality[0]+=1
   var chosen=int(data.pet.snack_choice); data.pet.tastes[chosen]+=1
   Emotion.react(data.emotion,kind,chosen==data.pet.tastes.find(data.pet.tastes.max()))
  else:
@@ -108,6 +127,7 @@ func pet_care(kind: String) -> Dictionary:
   if kind in ["play","double","paw"]: data.energy=maxf(0,data.energy-1); data.personality[2]+=1
   else: data.personality[1]+=1
   Emotion.react(data.emotion,kind)
+ Life.touch(data,kind)
  data.bond+=1; data.pet.interactions+=1; data.mood=clampf(data.emotion.comfort*.5+data.emotion.joy*.5+40-data.emotion.anger*.3,0,100)
  if is_feed or int(data.pet.interactions)%5==1: diary("吃到了点心" if is_feed else "和你轻轻互动，安心地蹭了蹭")
  write_save(); return {"ok":true,"reward":true,"text":Emotion.response(kind,data.emotion)}
@@ -145,8 +165,7 @@ func unequip(slot: String):
 func _process(dt: float):
  timer+=dt; data.playtime+=dt
  if timer>=30:
-  data.hunger=maxf(0,data.hunger-.22); data.energy=maxf(0,data.energy-.07);
-  if data.hunger<25: data.pet.body_weight=maxf(0,float(data.pet.body_weight)-.1)
+  roll_day()
   timer=0; restock(); write_save()
 
 func outfit_weights(month: int,hour: int) -> Dictionary:
@@ -183,3 +202,21 @@ func maybe_change_outfit(now: float,month: int,hour: int) -> Dictionary:
  data.wear.outfit=chosen;data.pet.outfit_recent.append(chosen);data.pet.outfit_recent=data.pet.outfit_recent.slice(-3)
  diary("自己挑了一套「"+Catalog.name_of(chosen)+"」");write_save()
  return {"changed":true,"id":chosen,"name":Catalog.name_of(chosen)}
+
+func forget_memory(id: String) -> bool:
+ var ids=deleted_memory_ids.duplicate()
+ if id not in ids:ids.append(id)
+ var file=FileAccess.open("user://memory-deleted.json.tmp",FileAccess.WRITE)
+ if not file:return false
+ file.store_string(JSON.stringify(ids.slice(-10000)));file.flush();file.close()
+ if DirAccess.rename_absolute("user://memory-deleted.json.tmp","user://memory-deleted.json")!=OK:return false
+ deleted_memory_ids=ids.slice(-10000);Memory.forget(data.memories,id)
+ return write_save()
+
+func roll_day():
+ var today=Time.get_date_string_from_system()
+ if data.life.day!="" and data.life.day!=today:
+  var summary=Life.day_summary(data.life.day,data.life.daily)
+  if not data.life.daily.is_empty():diary(summary);Memory.remember(data.memories,summary,"autobiography","local_activity_clock")
+  data.life.daily={}
+ data.life.day=today

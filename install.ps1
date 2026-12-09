@@ -1,13 +1,15 @@
 ﻿param(
     [string]$LocalZip = '',
     [switch]$Startup,
-    [switch]$NoLaunch
+    [switch]$NoLaunch,
+    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'XiaolinPet'),
+    [switch]$NoShortcuts
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $Repo       = 'yuange6/xiaolin-pet'
-$InstallDir = Join-Path $env:LOCALAPPDATA 'XiaolinPet'
+$InstallDir = [IO.Path]::GetFullPath($InstallDir)
 
 function Info($m) { Write-Host "[小凛安装] $m" -ForegroundColor Cyan }
 function Ok($m)   { Write-Host "[小凛安装] $m" -ForegroundColor Green }
@@ -117,6 +119,9 @@ try {
     foreach ($procName in @('XiaolinPet', 'XiaolinChatBridge')) {
         $procs = @(Get-Process -Name $procName -ErrorAction SilentlyContinue)
         foreach ($proc in $procs) {
+            # An isolated test install must never stop the user's other install.
+            try { $processPath = [IO.Path]::GetFullPath($proc.Path) } catch { continue }
+            if (-not $processPath.StartsWith($InstallDir.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { continue }
             Info "检测到正在运行的 $procName（PID $($proc.Id)），正在关闭..."
             try { Stop-Process -Id $proc.Id -Force -ErrorAction Stop } catch { }
         }
@@ -146,6 +151,7 @@ try {
     $launcher = Join-Path $InstallDir '启动小凛.cmd'
     if (-not (Test-Path -LiteralPath $launcher)) { Fail '找不到启动脚本' }
 
+    if (-not $NoShortcuts) {
     $shell = New-Object -ComObject WScript.Shell
     $icon  = Join-Path $InstallDir 'XiaolinPet.exe'
     $desktopLnk = Join-Path ([Environment]::GetFolderPath('Desktop')) '小凛的日常.lnk'
@@ -170,10 +176,12 @@ try {
         Ok '已设置开机自启'
     }
 
+    }
+
     # ---------- 8. 启动 ----------
     if (-not $NoLaunch) {
         Info "正在启动小凛..."
-        Start-Process -FilePath $launcher -WorkingDirectory $InstallDir
+        Start-Process -FilePath $launcher -WorkingDirectory $InstallDir -WindowStyle Hidden
         Ok '小凛已启动'
     }
     Ok '完成！以后每次运行同一条命令即可升级到最新版，Key 和存档都不会丢。'

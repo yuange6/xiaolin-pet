@@ -1,0 +1,72 @@
+{
+  "hunger_per_second": 0.0073,
+  "thirst_per_second": 0.012,
+  "boredom_per_second": 0.018,
+  "social_per_second": 0.006,
+  "basal_energy_per_second": 0.012,
+  "weight_per_energy": 0.006,
+  "max_weight_step_per_second": 0.002,
+  "rest_recovery_per_second": 0.12,
+  "activity": {
+    "walk": 1.0,
+    "follow": 2.3,
+    "play": 2.0,
+    "paw": 1.8,
+    "float": 0.5,
+    "jog": 2.8,
+    "sprint": 4.5
+  },
+  "foods": {
+    "fruit": {
+      "name": "水果",
+      "satiety": 16,
+      "energy": 12,
+      "joy": 5
+    },
+    "biscuit": {
+      "name": "小饼干",
+      "satiety": 20,
+      "energy": 32,
+      "joy": 10
+    },
+    "cake": {
+      "name": "蛋糕",
+      "satiety": 24,
+      "energy": 55,
+      "joy": 15
+    },
+    "icecream": {
+      "name": "冰淇淋",
+      "satiety": 16,
+      "energy": 40,
+      "joy": 12
+    },
+    "milk": {
+      "name": "牛奶",
+      "satiety": 15,
+      "energy": 23,
+      "joy": 7
+    },
+    "meal": {
+      "name": "普通正餐",
+      "satiety": 35,
+      "energy": 35,
+      "joy": 7
+    },
+    "healthy": {
+      "name": "健康餐",
+      "satiety": 30,
+      "energy": 25,
+      "joy": 5
+    },
+    "special": {
+      "name": "今日特色点心",
+      "satiety": 22,
+      "energy": 30,
+      "joy": 12
+    }
+  },
+  "proactive_cooldown_seconds": 900,
+  "quiet_start_hour": 23,
+  "quiet_end_hour": 8
+}
