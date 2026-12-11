@@ -19,12 +19,12 @@ func release():
 func tick(stats: Dictionary,dt: float,state: String,held=false):
  if stats.has("life"): Life.tick(stats,dt,state,held)
  var p=stats.pet
- var running=state in ["walk","jog","sprint","flee","follow","play","paw"] and not held
+ var running=state in ["walk","jog","sprint","jumping","rope","hurdle","circuit","aerobic","flee","follow","play","paw"] and not held
  var floating=state=="float" and not held
  var resting=state in ["sit","sleep","hover","dizzy","winded","soothe"]
  if running:
   p.fatigue=minf(100,float(p.fatigue)+dt*(1.8 if state=="sprint" else 1.2 if state=="jog" else 1.1 if state in ["follow","play"] else .7))
-  stats.energy=maxf(0,float(stats.energy)-dt*.028)
+  stats.energy=maxf(0,float(stats.energy)-dt*.028*(4 if state=="sprint" else 2.2 if state in ["rope","hurdle","circuit"] else 1.8 if state=="jog" else 1))
  elif floating:
   p.fatigue=minf(100,float(p.fatigue)+dt*.24);stats.energy=maxf(0,float(stats.energy)-dt*.012)
  else:p.fatigue=maxf(0,float(p.fatigue)-dt*(3.5 if state=="sleep" else 2.5 if resting else .35))

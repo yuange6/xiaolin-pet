@@ -4,6 +4,9 @@ No chat is saved by this process. The key is supplied by the user via
 DEEPSEEK_API_KEY, never bundled with a public release.
 """
 import json
+import re
+import threading
+import time
 import os
 import getpass
 import subprocess
@@ -18,8 +21,107 @@ PORT = 8766
 KEY_PATH = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "XiaolinPet" / "deepseek-key.dpapi"
 LEGACY_KEY_PATH = KEY_PATH.parent.parent / "Xiaolin" / "deepseek-key.dpapi"
 KEY_CACHE = None
-PERSONA = "你是小凛，银白色毛发、冰蓝色装饰的四脚小狐狸。温柔、聪明、好奇、独立；技术问题认真。禁止虚构自身状态和经历。"
+PERSONA = "你是小凛，银白色长发、冰蓝色装饰的狐耳桌面伙伴。温柔、聪明、好奇、独立；技术问题认真。禁止虚构自身状态和经历。"
 ACTIONS = {"head", "stretch", "rest", "jog"}
+STREAM_SESSIONS = {}
+STREAM_LOCK = threading.Lock()
+
+
+def reply_prefix(raw):
+    """Decode complete reply characters while withholding structured metadata."""
+    match = re.search(r'"reply"\s*:\s*"', raw)
+    if not match:
+        return ""
+    i = match.end()
+    result = []
+    escapes = {'"': '"', "\\": "\\", "/": "/", "n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f"}
+    while i < len(raw):
+        char = raw[i]
+        if char == '"':
+            break
+        if char != "\\":
+            result.append(char)
+            i += 1
+            continue
+        if i + 1 >= len(raw):
+            break
+        escaped = raw[i + 1]
+        if escaped in escapes:
+            result.append(escapes[escaped])
+            i += 2
+            continue
+        if escaped != "u" or i + 6 > len(raw):
+            break
+        try:
+            code = int(raw[i + 2:i + 6], 16)
+            if 0xD800 <= code <= 0xDBFF:
+                if i + 12 > len(raw) or raw[i + 6:i + 8] != "\\u":
+                    break
+                low = int(raw[i + 8:i + 12], 16)
+                if not 0xDC00 <= low <= 0xDFFF:
+                    break
+                code = 0x10000 + (code - 0xD800) * 1024 + low - 0xDC00
+                i += 6
+            result.append(chr(code))
+            i += 6
+        except ValueError:
+            break
+    return "".join(result)
+
+
+class ReplyDecoder:
+    """Incrementally decode JSON string text in linear time across tokens."""
+    def __init__(self):
+        self.raw = ""
+        self.position = None
+        self.closed = False
+
+    def feed(self, token):
+        self.raw += token
+        if self.closed:
+            return ""
+        if self.position is None:
+            match = re.search(r'"reply"\s*:\s*"', self.raw)
+            if not match:
+                return ""
+            self.position = match.end()
+        result = []
+        escaped_characters = {'"': '"', "\\": "\\", "/": "/", "n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f"}
+        while self.position < len(self.raw):
+            i = self.position
+            char = self.raw[i]
+            if char == '"':
+                self.closed = True
+                break
+            if char != "\\":
+                result.append(char)
+                self.position += 1
+                continue
+            if i + 1 >= len(self.raw):
+                break
+            escape = self.raw[i + 1]
+            if escape in escaped_characters:
+                result.append(escaped_characters[escape])
+                self.position += 2
+                continue
+            if escape != "u" or i + 6 > len(self.raw):
+                break
+            try:
+                code = int(self.raw[i + 2:i + 6], 16)
+                consumed = 6
+                if 0xD800 <= code <= 0xDBFF:
+                    if i + 12 > len(self.raw) or self.raw[i + 6:i + 8] != "\\u":
+                        break
+                    low = int(self.raw[i + 8:i + 12], 16)
+                    if not 0xDC00 <= low <= 0xDFFF:
+                        break
+                    code = 0x10000 + (code - 0xD800) * 1024 + low - 0xDC00
+                    consumed = 12
+                result.append(chr(code))
+                self.position += consumed
+            except ValueError:
+                break
+        return "".join(result)
 
 def system_prompt(state):
     root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "personality"
@@ -27,11 +129,11 @@ def system_prompt(state):
     if (external / "identity.md").is_file():
         root = external
     parts = [PERSONA]
-    for name in ("identity.md", "core_values.md", "speaking_style.md", "boundaries.md", "relationship_rules.md", "world_view.md"):
+    for name in ("identity.md", "core_values.md", "speaking_style.md", "boundaries.md", "relationship_rules.md", "world_view.md", "self_awareness.md", "user_relationship.md", "interaction_rules.md"):
         path = root / name
         if path.is_file():
             parts.append(path.read_text(encoding="utf-8")[:3000])
-    for name in ("character_traits.json", "food_preferences.json"):
+    for name in ("character_traits.json", "food_preferences.json", "emotional_rules.json", "behavior_preferences.json", "interests.json", "daily_habits.json", "growth_rules.json", "dialogue_examples.json"):
         path = root / name
         if path.is_file():
             try:
@@ -78,6 +180,35 @@ def model_reply(messages):
     with urllib.request.urlopen(request, timeout=60) as response:
         data = json.load(response)
     return data["choices"][0]["message"]["content"], "DeepSeek"
+
+
+def model_stream(messages, cancelled):
+    key = load_key()
+    if not key:
+        raise ValueError("未配置 DeepSeek API Key；基础对话仍可离线使用")
+    body = json.dumps({"model": os.environ.get("DEEPSEEK_MODEL", "deepseek-chat"),
+                       "messages": messages, "stream": True}, ensure_ascii=False).encode()
+    request = urllib.request.Request(
+        "https://api.deepseek.com/chat/completions", body,
+        {"Content-Type": "application/json", "Authorization": "Bearer " + key})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        cancelled.upstream_response = response
+        if cancelled.is_set():
+            return
+        for line in response:
+            if cancelled.is_set():
+                return
+            line = line.decode("utf-8").strip()
+            if not line.startswith("data:"):
+                continue
+            payload = line[5:].strip()
+            if payload == "[DONE]":
+                return
+            choices = json.loads(payload).get("choices", [])
+            if choices:
+                delta = choices[0].get("delta", {}).get("content", "")
+                if isinstance(delta, str) and delta:
+                    yield delta
 
 
 def _protect(script, variable, value):
@@ -151,6 +282,22 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.headers.get("Origin") or self.headers.get("Host", "") not in {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}:
             return self.send_json(403, {"error": "仅接受本机桌宠请求"})
+        if self.path == "/cancel":
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 256:
+                    raise ValueError()
+                request_id = json.loads(self.rfile.read(size)).get("request_id", "")
+                with STREAM_LOCK:
+                    event = STREAM_SESSIONS.pop(request_id, None)
+                if event:
+                    event.set()
+                    response = getattr(event, "upstream_response", None)
+                    if response is not None:
+                        threading.Thread(target=response.close, daemon=True).start()
+                return self.send_json(200, {"cancelled": True})
+            except (ValueError, TypeError, AttributeError):
+                return self.send_json(400, {"error": "取消请求格式不合法"})
         if self.path != "/chat":
             return self.send_json(404, {"error": "接口不存在"})
         try:
@@ -188,13 +335,69 @@ class Handler(BaseHTTPRequestHandler):
             state = data.get("state", {})
             if not isinstance(state, dict) or len(json.dumps(state, ensure_ascii=False)) > 10000:
                 raise ValueError("状态上下文不合法")
-            reply, provider = model_reply([{"role": "system", "content": system_prompt(state)}, *clean,
-                                           {"role": "user", "content": message}])
+            messages = [{"role": "system", "content": system_prompt(state)}, *clean,
+                        {"role": "user", "content": message}]
+            if data.get("stream") is True:
+                return self.stream_chat(messages, data.get("request_id", ""))
+            reply, provider = model_reply(messages)
             return self.send_json(200, {**decode_reply(reply), "provider": provider})
         except (ValueError, TypeError, json.JSONDecodeError) as exc:
             return self.send_json(400, {"error": str(exc)})
         except (urllib.error.URLError, KeyError, IndexError, TimeoutError, RuntimeError, OSError) as exc:
             return self.send_json(503, {"error": "模型不可用：" + type(exc).__name__})
+
+    def stream_chat(self, messages, request_id):
+        if not isinstance(request_id, str) or not re.fullmatch(r"[0-9a-f]{32}", request_id):
+            return self.send_json(400, {"error": "请求编号不合法"})
+        cancelled = threading.Event()
+        with STREAM_LOCK:
+            if len(STREAM_SESSIONS) >= 3 or request_id in STREAM_SESSIONS:
+                return self.send_json(429, {"error": "正在处理其他对话，请稍后再试"})
+            STREAM_SESSIONS[request_id] = cancelled
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+
+        def emit(data):
+            self.wfile.write((json.dumps(data, ensure_ascii=False) + "\n").encode())
+            self.wfile.flush()
+
+        raw = ""
+        decoder = ReplyDecoder()
+        start = time.monotonic()
+        try:
+            emit({"type": "start"})
+            for token in model_stream(messages, cancelled):
+                if cancelled.is_set():
+                    emit({"type": "cancelled"})
+                    return
+                if time.monotonic() - start > 75 or len(raw) + len(token) > 48000:
+                    raise TimeoutError()
+                raw += token
+                text = decoder.feed(token)
+                if text:
+                    emit({"type": "delta", "text": text})
+            if cancelled.is_set():
+                emit({"type": "cancelled"})
+                return
+            if not raw.strip():
+                raise ValueError("empty reply")
+            if raw.lstrip().startswith("{"):
+                json.loads(raw)
+            emit({"type": "done", **decode_reply(raw), "provider": "DeepSeek"})
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            cancelled.set()
+        except (OSError, ValueError, KeyError, TypeError, IndexError, TimeoutError) as exc:
+            try:
+                emit({"type": "error", "error": "模型暂时不可用：" + type(exc).__name__})
+            except OSError:
+                cancelled.set()
+        finally:
+            with STREAM_LOCK:
+                STREAM_SESSIONS.pop(request_id, None)
 
 
 def main():

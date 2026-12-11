@@ -1,0 +1,55 @@
+extends Node
+const Memory=preload("res://scripts/memory.gd")
+const Events=preload("res://scripts/events.gd")
+const Growth=preload("res://scripts/growth.gd")
+var total=0
+var failures=0
+func check(value: bool,message: String):
+ total+=1
+ if value:print("PASS "+message)
+ else:failures+=1;push_error("FAIL "+message)
+func _ready():call_deferred("run")
+func run():
+ var memories=[]
+ var first=Memory.propose_fact(memories,"我叫小圆")
+ var second=Memory.propose_fact(memories,"我叫阿圆")
+ check(first.status=="added" and second.status=="conflict","新旧身份事实产生可见冲突")
+ check(Memory.retrieve(memories,"我叫阿圆").filter(func(entry):return entry.content=="我叫阿圆").is_empty(),"未确认冲突不进入事实上下文")
+ Memory.resolve(memories,second.id,"new")
+ check(memories[0].status=="superseded" and memories[1].confirmed,"采用新事实保留旧来源并更新状态")
+ var original=Save.data.duplicate(true);Save.data=Save.fresh();var stats=Save.data
+ for i in range(3):Events.record(stats,"food",{"food":"fruit","name":"水果"})
+ Events.record(stats,"activity",{"action":"walk","seconds":720})
+ var day=stats.events[0].day
+ var result=Growth.reflect(stats,day)
+ check(result.changed and not stats.memories.is_empty(),"真实事件生成自传与习惯")
+ var habit=stats.memories.filter(func(entry):return entry.type=="procedure")
+ check(habit.size()==1 and habit[0].evidence_events.size()==3,"习惯有三条实际事件依据")
+ check(absf(stats.growth.traits.curiosity-.655)<.0001,"人格每天缓慢变化")
+ Growth.reflect(stats,day)
+ check(stats.growth.food_counts.fruit==3,"重复整理不会重复累积偏好")
+ Events.record(stats,"food",{"food":"fruit","name":"水果"});Growth.reflect(stats,day)
+ check(stats.growth.food_counts.fruit==4 and absf(stats.growth.traits.curiosity-.655)<.0001,"同日新增事件只处理增量且人格不重复增长")
+ check(stats.memories.filter(func(entry):return entry.type=="autobiography").size()==1,"当天日记更新而不是反复复制")
+ check(Events.summary(stats.events,day).contains("水果") and not Events.summary(stats.events,day).contains("蛋糕"),"日记列出实际食物而不补写经历")
+ var habit_id=habit[0].id
+ check(Save.forget_memory(habit_id),"可删除衍生习惯")
+ Events.record(stats,"food",{"food":"fruit","name":"水果"});Growth.reflect(stats,day,Save.deleted_memory_ids)
+ check(stats.memories.filter(func(entry):return entry.type=="procedure" and entry.get("logical_key")=="habit:food:fruit").is_empty(),"删除的习惯不会被自动整理重新生成")
+ var episode=Memory.remember(stats.memories,"一起玩球","episode")
+ var derived=Memory.remember(stats.memories,"那次一起玩球很开心","reflection")
+ for entry in stats.memories:
+  if entry.id==derived:entry.evidence_ids=[episode];entry.derived=true
+ check(Memory.deletion_set(stats.memories,episode).has(derived),"删除来源时级联清理可识别反思")
+ var fake={"version":5,"growth":{"traits":{"curiosity":99},"trace":[]},"events":[]}
+ check(Save.sanitize(fake).growth.traits.curiosity<=.8,"导入无法越过稳定人格边界")
+ var event={"id":"test-archive","kind":"drink","at":Time.get_unix_time_from_system(),"day":day,"data":{}}
+ check(Events.append_archive(event) and Events.read_archive(day).filter(func(entry):return entry.id=="test-archive").size()==1,"事件日志可可靠持久化回读")
+ var milestone_stats=Save.fresh()
+ var game_event={"id":"synthetic-real-game-result","kind":"game","data":{"score":3},"day":day,"at":Time.get_unix_time_from_system()}
+ check(Growth.milestones(milestone_stats,game_event).size()==1 and milestone_stats.memories[0].evidence_ids==[game_event.id],"共同经历里程碑有实际游戏结果依据")
+ check(Growth.milestones(milestone_stats,game_event).is_empty(),"同一里程碑不会重复生成")
+ var suppressed_stats=Save.fresh()
+ check(Growth.milestones(suppressed_stats,game_event,["key:milestone:first-game"]).is_empty() and suppressed_stats.memories.is_empty(),"删除的里程碑不会由旧事件重新生成")
+ Save.data=original;Save.write_save()
+ print("GROWTH_RESULT %d/%d"%[total-failures,total]);get_tree().quit(1 if failures else 0)

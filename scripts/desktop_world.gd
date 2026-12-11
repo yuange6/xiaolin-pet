@@ -7,19 +7,28 @@ var save_state: Dictionary
 var target=""
 var return_origin=Vector2.ZERO
 var returning=false
+var toy_play_time=0.0
 var toy_cooldown=0.0
 var rounds=0
+var last_toy="ball"
 var score=0
+var waiting_for_throw=true
 var game=false
 var game_left=0.0
-const PROPS=["bed","sofa","water","food","desk","book","computer","scale","mat","treadmill"]
+const PROPS=["nest","bed","sofa","water","food","desk","book","computer","scale","mat","treadmill"]
 const TOYS=["ball","yarn","butterfly","bubble","laser","frisbee","paper","wand"]
 func summon(kind: String,where: Vector2,theme: Theme):
  if kind not in PROPS and kind not in TOYS:return
  if objects.has(kind):objects[kind].enabled=true;objects[kind].show();return
  var object=ObjectWindow.new();object.kind=kind;object.prop=kind in PROPS;object.theme=theme;add_child(object);object.position=Vector2i(safe_position(where))
- object.moved.connect(func():save_positions())
- object.removed.connect(func():save_positions())
+ object.moved.connect(func():
+  save_positions()
+  if game and kind=="ball" and not returning:waiting_for_throw=false;toy_cooldown=0
+ )
+ object.removed.connect(func():
+  save_positions()
+  if game and kind=="ball":finish_game()
+ )
  object.activated.connect(func():
   if object.prop:activity.emit("invite_prop",kind)
   else:object.velocity=Vector2(240,-220)
@@ -57,48 +66,61 @@ func tick(dt: float,brain,stats: Dictionary,areas: Array,allowed: bool):
   if not objects.has(target) or not objects[target].visible or stats.energy<25 or stats.pet.fatigue>55 or brain.state in ["drag","sleep","dizzy","winded"]:
    target="";returning=false;return
   var object=objects[target]
-  if object.dragging:return
+  if object.dragging and target not in ["laser","wand"]:return
   if returning:
    object.position=Vector2i(brain.pos+Vector2(140,165)*brain.scale_factor)
    if brain.pos.distance_to(return_origin)<12:
-    score+=1;rounds+=1;activity.emit("toy_finished","把玩具带回来了")
+    score+=1;rounds+=1;last_toy=target
+    if game:waiting_for_throw=true
+    activity.emit("toy_finished","把玩具带回来了")
     target="";returning=false;toy_cooldown=12;brain.change("play",3)
     if game and rounds>=5:finish_game()
    return
-  var goal=Vector2(object.position)+Vector2(0,-150)*brain.scale_factor
+  var goal=target_position(object,brain)
   if brain.pos.distance_to(goal)<45:
    if object.prop:
     var kind=target;target="";use_prop(kind,brain,stats)
    else:
-    returning=true;object.velocity=Vector2.ZERO;brain.start_float(return_origin)
+    if target in ["laser","wand","paper","bubble","butterfly"]:
+     var kind=target;last_toy=kind;target="";toy_cooldown=8;brain.change("paw" if kind in ["laser","wand"] else "play",3)
+     if kind=="paper":object.velocity=Vector2(brain.direction*200,-90)
+     elif kind=="bubble":object.enabled=false;object.hide()
+     elif kind=="butterfly":object.velocity=Vector2(brain.direction*120,-90)
+     activity.emit("toy_finished","和玩具互动了一会儿")
+    elif target=="yarn" and toy_play_time<4:
+     toy_play_time+=dt;object.velocity=Vector2(sin(toy_play_time*5)*80,0);brain.change("play",1)
+    else:
+     returning=true;toy_play_time=0;object.velocity=Vector2.ZERO;brain.start_float(return_origin)
    return
   brain.air_target=goal
   if brain.state!="float":brain.change("float",10)
   brain.remaining=maxf(2,brain.remaining)
   return
+ if game and waiting_for_throw:return
  if toy_cooldown>0 or brain.state not in ["idle","look","walk","sit","hover","jog"]:return
  for kind in objects:
   var object=objects[kind]
-  if not object.visible or object.dragging or object.prop:continue
+  if not object.visible or (object.dragging and kind not in ["wand","laser"]) or object.prop:continue
+  if game and kind!="ball":continue
   if stats.energy<40 or stats.pet.fatigue>35:return
-  target=kind;return_origin=brain.pos;brain.start_float(Vector2(object.position)+Vector2(0,-150)*brain.scale_factor);break
+  target=kind;toy_play_time=0;return_origin=brain.pos;brain.start_float(target_position(object,brain));break
 func visit(kind: String,brain):
  if not objects.has(kind) or not objects[kind].visible:return
- target=kind;returning=false;return_origin=brain.pos;brain.start_float(Vector2(objects[kind].position)+Vector2(0,-150)*brain.scale_factor)
+ target=kind;returning=false;return_origin=brain.pos;brain.start_float(target_position(objects[kind],brain))
 func use_prop(kind: String,brain,stats: Dictionary):
  match kind:
-  "bed","sofa":brain.sleep_now(false) if kind=="bed" else brain.change("sit",25)
+  "bed","nest","sofa":brain.sleep_now(false) if kind in ["bed","nest"] else brain.change("lie",25)
   "water":stats.life.thirst=minf(100,float(stats.life.thirst)+45);brain.change("drink",4)
   "food":activity.emit("feed","");brain.change("feed",4)
-  "desk","book","computer":brain.change("work",25)
+  "desk","book","computer":brain.change({"desk":"write","book":"read","computer":"computer"}[kind],25)
   "mat","treadmill":
    if stats.energy>55 and stats.pet.fatigue<25:brain.change("stretch",3);activity.emit("exercise","")
    else:brain.change("sit",12)
   "scale":activity.emit("say","当前虚拟体型指数：%d。"%int(stats.pet.body_weight));brain.change("look",4)
  activity.emit("prop_used",kind)
 func start_game():
- game=true;rounds=0;score=0;game_left=120;toy_cooldown=0
- activity.emit("say","接球挑战开始！两分钟内一起接回五次。右键菜单可以结束。")
+ game=true;rounds=0;score=0;game_left=120;toy_cooldown=0;waiting_for_throw=true;target="";returning=false
+ activity.emit("say","拖动小球抛给我吧，一起接回五次！")
 func finish_game():
  if not game:return
  game=false;target="";returning=false
@@ -112,3 +134,9 @@ func safe_position(point: Vector2) -> Vector2:
   var d=point.distance_squared_to(area.get_center())
   if d<distance:best=area;distance=d
  return Vector2(clampf(point.x,best.position.x,best.end.x-88),clampf(point.y,best.position.y,best.end.y-76))
+
+func target_position(object,brain) -> Vector2:
+ var anchor=Vector2(150,220) if object.kind in ["water","food"] else Vector2(108,225) if object.kind in ["bed","nest","sofa"] else Vector2(150,190) if object.kind in ["desk","book","computer"] else Vector2(108,195)
+ var point=Vector2(object.position)+Vector2(44,38)-anchor*brain.scale_factor
+ var area=brain.current_area
+ return Vector2(clampf(point.x,area.position.x,maxf(area.position.x,area.end.x-216*brain.scale_factor)),clampf(point.y,area.position.y,maxf(area.position.y,area.end.y-248*brain.scale_factor)))

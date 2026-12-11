@@ -1,5 +1,6 @@
 class_name PetLife
 extends RefCounted
+const Personality=preload("res://scripts/personality.gd")
 static var config: Dictionary={}
 static var food_preferences: Dictionary={}
 static func settings() -> Dictionary:
@@ -17,7 +18,8 @@ static func clean(raw: Dictionary) -> Dictionary:
    if (value is float or value is int) and is_finite(float(value)):
     result[key]=clampf(float(value),-10000 if key=="energy_balance" else 0,10000 if key=="energy_balance" else 100000000 if key=="exercise_seconds" else 10000000000 if key=="last_proactive" else 100)
   elif typeof(value)==typeof(result[key]): result[key]=value
- if result.mode not in ["free","quiet","work","sleep"]: result.mode="free"
+ if result.mode=="work":result.mode="quiet"
+ if result.mode not in ["free","quiet","sleep"]: result.mode="free"
  for field in ["activity_seconds","daily"]:
   var values={}
   for key in result[field]:
@@ -32,8 +34,7 @@ static func feed(stats: Dictionary,id: String) -> Dictionary:
  if stats.food<1: return {"ok":false,"text":"点心先留到明天吧。"}
  var food=foods[id];stats.food-=1
  if food_preferences.is_empty():
-  var preferences=JSON.parse_string(FileAccess.get_file_as_string("res://personality/food_preferences.json"))
-  if preferences is Dictionary:food_preferences=preferences
+  food_preferences=Personality.json_file("food_preferences.json")
  stats.hunger=minf(100,float(stats.hunger)+float(food.satiety))
  stats.life.energy_balance+=float(food.energy)
  stats.mood=minf(100,float(stats.mood)+float(food.joy))
@@ -43,12 +44,12 @@ static func tick(stats: Dictionary,dt: float,state: String,held=false):
  if dt<=0 or not is_finite(dt): return
  var c=settings();var life=stats.life
  var activity=float(c.activity.get(state,0)) if not held else 0.0
- var rest=state in ["sit","sleep","hover","dizzy","winded","soothe","sad_rest"]
+ var rest=state in ["sit","sleep","hover","dizzy","winded","soothe","sad_rest","lie","read","slack"]
  stats.hunger=maxf(0,float(stats.hunger)-dt*float(c.hunger_per_second)*(1+activity*.25))
  life.thirst=clampf(float(life.thirst)-dt*float(c.thirst_per_second)*(1+activity),0,100)
  life.boredom=clampf(float(life.boredom)+dt*(float(c.boredom_per_second) if activity==0 and not rest else -.12 if activity>0 else 0),0,100)
  life.social_need=clampf(float(life.social_need)+dt*float(c.social_per_second),0,100)
- life.cleanliness=clampf(float(life.cleanliness)+dt*(.8 if state=="groom" else -.0015*(1+activity)),0,100)
+ life.cleanliness=clampf(float(life.cleanliness)+dt*(1.1 if state=="wash" else .8 if state=="groom" else -.0015*(1+activity)),0,100)
  life.stress=clampf(float(life.stress)+dt*(-.08 if rest else .008 if stats.energy<20 else -.003),0,100)
  if rest: stats.energy=minf(100,float(stats.energy)+dt*float(c.rest_recovery_per_second)*(2 if state=="sleep" else 1))
  life.vitality=clampf(float(stats.energy)*.6+float(stats.mood)*.25+(100-float(stats.pet.fatigue))*.15,0,100)

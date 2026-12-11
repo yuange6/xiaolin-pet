@@ -36,7 +36,8 @@ func advance(dt: float,area: Rect2):
  elif not prop:
   if kind in ["butterfly","bubble"]:
    velocity=velocity.move_toward(Vector2(cos(elapsed*1.7)*45,sin(elapsed*2.1)*35),dt*50)
-  elif kind!="laser":velocity.y+=dt*430
+  elif kind not in ["laser","wand"]:velocity.y+=dt*430
+  elif kind=="wand":velocity=velocity.move_toward(Vector2.ZERO,dt*800)
   var target=Vector2(position)+velocity*dt
   if target.x<area.position.x or target.x+88>area.end.x:velocity.x*=-.7
   if target.y<area.position.y or target.y+76>area.end.y:velocity.y=-absf(velocity.y)*(.7 if kind=="ball" else .35);velocity.x*=.87
@@ -48,7 +49,17 @@ class ObjectInk extends Control:
   var t=object.elapsed;var c=Vector2(44,38);var blue=Color("9cdcef");var white=Color("e4f6fc")
   match object.kind:
    "ball":
-    draw_circle(c,20,blue);draw_arc(c,20,-.7,1.5,20,white,3);draw_line(c+Vector2(-16,-12),c+Vector2(13,16),white,2)
+    ellipse(Rect2(22,62,44,7),Color(.06,.16,.24,.18))
+    for ring in range(20,0,-1):
+     var light=1-float(ring)/20
+     draw_circle(c+Vector2(-2,-3)*light,ring,Color("448eae").lerp(Color("b8edf8"),light*.86))
+    var spin=t*(1.2+absf(object.velocity.x)*.008)
+    for i in range(3):
+     draw_arc(c,16,spin+i*TAU/3,spin+i*TAU/3+1.15,20,Color(.86,.98,1,.75),1.4,true)
+    var star=PackedVector2Array()
+    for i in range(8):star.append(c+Vector2(cos(i*PI/4+spin),sin(i*PI/4+spin))*(7 if i%2==0 else 3))
+    draw_colored_polygon(star,Color("e5faff"))
+    ellipse(Rect2(32,22,11,6),Color(1,1,1,.75));draw_arc(c,20,0,TAU,48,Color("b8edf8"),1,true)
    "yarn":
     draw_circle(c,21,Color("b9b2e1"))
     for i in range(5):draw_arc(c+Vector2(i*2-4,0),17,-1.7,1.7,20,white,1)
@@ -61,6 +72,8 @@ class ObjectInk extends Control:
    "frisbee":ellipse(Rect2(12,27,64,20),blue);ellipse(Rect2(22,31,44,10),Color("527b9e"))
    "paper":draw_colored_polygon(PackedVector2Array([Vector2(25,25),Vector2(49,18),Vector2(64,33),Vector2(58,55),Vector2(33,57),Vector2(20,41)]),white);draw_line(Vector2(29,29),Vector2(50,47),blue,2)
    "wand":draw_line(Vector2(14,64),Vector2(50,12),Color("c8a6b5"),4);draw_polyline(PackedVector2Array([Vector2(50,12),Vector2(68,24),Vector2(66,48)]),white,1);draw_circle(Vector2(66,52),8,blue)
+   "nest":
+    ellipse(Rect2(5,17,78,52),Color("527b9e"));ellipse(Rect2(16,27,56,34),Color("b6ddeb"));ellipse(Rect2(25,31,38,23),Color("334d6a"))
    "bed","sofa":
     draw_style_box(rounded(Color("527b9e")),Rect2(4,25,80,43));draw_style_box(rounded(blue),Rect2(10,31,68,29));draw_style_box(rounded(white),Rect2(14,33,25,14))
    "water","food":

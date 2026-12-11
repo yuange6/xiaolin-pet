@@ -14,7 +14,12 @@
     "paw": 1.8,
     "float": 0.5,
     "jog": 2.8,
-    "sprint": 4.5
+    "sprint": 4.5,
+    "jumping": 2.5,
+    "rope": 3.0,
+    "hurdle": 3.2,
+    "circuit": 2.8,
+    "aerobic": 2.3
   },
   "foods": {
     "fruit": {

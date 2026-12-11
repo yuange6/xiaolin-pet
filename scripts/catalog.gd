@@ -11,32 +11,16 @@ const OUTFITS=[
  {"id":"winter","name":"冬雪绒装","file":"winter","kind":"outfit","season":"winter","style":"cozy","hair":"双麻花辫"},
  {"id":"velvet","name":"月夜丝绒礼服","file":"velvet","kind":"outfit","season":"","style":"elegant","hair":"低侧马尾"},
  {"id":"noir","name":"黑金轻熟装","file":"noir","kind":"outfit","season":"autumn","style":"cool","hair":"齐肩短发"}]
+# Accessories are authored into the outfit art, never composited over a pose.
 const ACCESSORIES=[
- {"id":"snow_pin","name":"雪花发夹","slot":"head","index":0},
- {"id":"star_bow","name":"星蓝蝴蝶结","slot":"head","index":1},
- {"id":"sakura_pin","name":"樱花发饰","slot":"head","index":2},
- {"id":"moon_pin","name":"月牙发夹","slot":"head","index":3},
- {"id":"ice_crown","name":"冰晶小皇冠","slot":"head","index":4},
- {"id":"berry_pin","name":"莓果发夹","slot":"head","index":5},
- {"id":"leaf_crown","name":"林间花环","slot":"head","index":6},
- {"id":"blue_beret","name":"蓝羽贝雷帽","slot":"head","index":7},
- {"id":"blue_scarf","name":"冰蓝围巾","slot":"neck","index":8},
- {"id":"rose_scarf","name":"莓粉围巾","slot":"neck","index":9},
- {"id":"bell_brooch","name":"银铃胸针","slot":"brooch","index":10},
- {"id":"fur_collar","name":"软绒披肩","slot":"neck","index":11},
- {"id":"cherry_crown","name":"春樱花冠","slot":"head","index":0,"sheet":"season_accessories","fit":"crown"},
- {"id":"butterfly_clip","name":"青蝶发夹","slot":"head","index":1,"sheet":"season_accessories"},
- {"id":"straw_hat","name":"夏日草帽","slot":"head","index":2,"sheet":"season_accessories","fit":"hat"},
- {"id":"sunflower_clip","name":"向日葵发饰","slot":"head","index":3,"sheet":"season_accessories"},
- {"id":"maple_beret","name":"秋枫贝雷帽","slot":"head","index":4,"sheet":"season_accessories","fit":"hat"},
- {"id":"acorn_clip","name":"小橡果发夹","slot":"head","index":5,"sheet":"season_accessories"},
- {"id":"snow_earmuffs","name":"冬绒耳罩","slot":"head","index":6,"sheet":"season_accessories","fit":"earmuffs"},
- {"id":"festive_hat","name":"节日小红帽","slot":"head","index":7,"sheet":"season_accessories","fit":"hat"},
- {"id":"butterfly_brooch","name":"蝶影胸针","slot":"brooch","index":8,"sheet":"season_accessories"},
- {"id":"shell_necklace","name":"海贝项链","slot":"neck","index":9,"sheet":"season_accessories"},
- {"id":"amber_scarf","name":"暖枫围巾","slot":"neck","index":10,"sheet":"season_accessories"},
- {"id":"winter_bell","name":"冬绒铃铛领","slot":"neck","index":11,"sheet":"season_accessories"}]
-static func all_items() -> Array: return OUTFITS+ACCESSORIES
+ {"id":"crystal_detail","name":"冰晶发饰","outfit":"spring","outfits":["spring"],"description":"清透的小冰晶，与发辫和耳侧线条融为一体。"},
+ {"id":"scarf_detail","name":"冰蓝围巾","outfit":"winter","outfits":["winter"],"description":"柔软的冰蓝围巾，随衣领和姿势一起变化。"},
+ {"id":"star_detail","name":"星辉胸针","outfit":"sailor","outfits":["sailor"],"description":"小巧的银蓝星形胸针，直接别在服装原画上。"}]
+static func all_items() -> Array:return OUTFITS
+static func detail(id: String) -> Dictionary:
+ for entry in ACCESSORIES:
+  if entry.id==id:return entry
+ return {}
 static func item(id: String) -> Dictionary:
  for entry in all_items():
   if entry.id==id: return entry

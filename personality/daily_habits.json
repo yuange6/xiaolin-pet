@@ -1,0 +1,39 @@
+{
+  "morning": [
+    6,
+    10
+  ],
+  "afternoon_nap": [
+    13,
+    15
+  ],
+  "night": [
+    23,
+    7
+  ],
+  "quiet_hours": [
+    23,
+    8
+  ],
+  "strict_schedule": false,
+  "morning_prefer": [
+    "stretch",
+    "groom",
+    "greet"
+  ],
+  "day_prefer": [
+    "walk",
+    "look",
+    "work",
+    "toy"
+  ],
+  "afternoon_prefer": [
+    "sit",
+    "sleep"
+  ],
+  "night_prefer": [
+    "groom",
+    "sit",
+    "sleep"
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "maximum_daily_trait_change": 0.005,
+  "maximum_trait_drift": 0.15,
+  "minimum_habit_observations": 3,
+  "reflection": "本地事件规则，保留证据编号与快照",
+  "forget": "删除的习惯不自动再生成；原始人格不受聊天覆盖"
+}

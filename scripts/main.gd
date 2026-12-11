@@ -1,6 +1,12 @@
 extends Node2D
+const Interactions=preload("res://scripts/pet_interactions.gd")
+var interactions
+const CatchHUD=preload("res://scripts/catch_hud.gd")
+var catch_hud: Window
 const MiniGame=preload("res://scripts/mini_game.gd")
 var mini_game: Window
+const Exercise=preload("res://scripts/exercise.gd")
+var exercise=Exercise.new()
 const World=preload("res://scripts/desktop_world.gd")
 var world: Node
 const ChatBubble=preload("res://scripts/chat_bubble.gd")
@@ -33,6 +39,10 @@ var drag_reversals=0
 var drag_last_sign=0
 var rough_window=0.0
 var touch_zone="head"
+var repeated_touch_kind=""
+var repeated_touch_count=0
+var repeated_touch_time=-10.0
+var touch_brush=false
 var touch_double=false
 var touch_started=0.0
 var pet_platforms: Array=[]
@@ -49,11 +59,14 @@ var pet_mask_key=""
 var pet_save_timer=0.0
 var probe_timer=0.0
 var probe_fullscreen=false
+var hotkey_serial=0
+var hotkey_available=false
 var probe_ok=false
 var probe_work={}
+var previous_idle=0.0
+var continuous_work=0.0
 var probe_idle=999.0
 var saved_window_position=Vector2i(60,60)
-var saved_window_size=Vector2i(1080,720)
 var toast_timer=0.0
 var screen_shot=false
 var wardrobe_kind="accessories"
@@ -64,24 +77,34 @@ var chat_status: Label
 var chat_busy=false
 var chat_history: Array=[]
 var chat_generation=0
+var activity_state=""
+var activity_seconds=0.0
+var reflection_poll=60.0
 var last_greeting=-1
 var pending_feed_file=""
 var pending_feed_size=0
 var pending_feed_mtime=0
-var feed_dialog: ConfirmationDialog
 func _ready():
  if "--verify-package" in OS.get_cmdline_user_args():
   var valid=true
   for path in ["res://config/life.json","res://personality/identity.md","res://personality/character_traits.json","res://personality/local_dialogue/greetings.json","res://scripts/window_probe.ps1","res://bridge/recycle.ps1"]:
    var exists=FileAccess.file_exists(path);print("PACKAGE_RESOURCE "+path+" "+str(exists));valid=valid and exists
+  for name in ["core_values.md","speaking_style.md","boundaries.md","relationship_rules.md","world_view.md","self_awareness.md","user_relationship.md","interaction_rules.md","food_preferences.json","emotional_rules.json","behavior_preferences.json","interests.json","daily_habits.json","growth_rules.json","dialogue_examples.json"]:
+   var exists=FileAccess.file_exists("res://personality/"+name);print("PACKAGE_PERSONALITY "+name+" "+str(exists));valid=valid and exists
+  for name in ["greetings","happiness","sadness","boredom","sleep","exercise","eating","working","slacking","affection","curiosity","complaints","random_thoughts"]:
+   valid=valid and FileAccess.file_exists("res://personality/local_dialogue/"+name+".json")
+  for outfit in [""]+Catalog.OUTFITS.map(func(item):return item.id):
+   var prefix="res://assets/life_actions/"+("default" if outfit=="" else outfit)
+   var path=prefix+("_full" if ResourceLoader.exists(prefix+"_full.png") else "_daily")
+   var exists=ResourceLoader.exists(path+".png") and FileAccess.file_exists(path+".qc.json");print("PACKAGE_ACTION_ART "+str(outfit)+" "+str(exists));valid=valid and exists
   print("PACKAGE_VERIFY "+str(valid));get_tree().quit(0 if valid else 1);return
  font=load("res://assets/font.ttc")
  for r in range(COUNTS.size()):
   var row=[]
   for i in range(COUNTS[r]): row.append(load("res://assets/character/%d_%d.png"%[r,i]))
   frames.append(row)
- view=View.new(); view.frames=frames; add_child(view)
- build_ui(); setup_pet(); desktop()
+ view=View.new(); view.frames=frames; add_child(view);view.bounds_changed.connect(update_pet_mask)
+ build_ui();interactions=Interactions.new(self);setup_pet();desktop()
  world=World.new();add_child(world);world.activity.connect(world_event);world.restore(Save.data.props,root.theme)
  get_tree().auto_accept_quit=false; get_window().close_requested.connect(on_close_requested)
  get_window().files_dropped.connect(on_files_dropped)
@@ -99,170 +122,35 @@ func button(text: String,action: Callable,width=150) -> Button:
  b.add_theme_stylebox_override("normal",style(Color("173248")));b.add_theme_stylebox_override("hover",style(Color("2b5268"),Color("9eddf3")))
  b.add_theme_stylebox_override("pressed",style(Color("37657c")));b.pressed.connect(action);return b
 func build_ui():
- var layer=CanvasLayer.new();add_child(layer);root=Control.new();root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);layer.add_child(root)
+ root=Control.new();root.visible=false;add_child(root)
  var theme=Theme.new();theme.default_font=font;theme.default_font_size=16;root.theme=theme
- var top=HBoxContainer.new();top.position=Vector2(25,20);top.add_theme_constant_override("separation",12);root.add_child(top)
- var title=label("小凛的日常",25);title.custom_minimum_size.x=235;top.add_child(title)
- for pair in [["返回桌宠",desktop],["陪伴",pet_overview],["聊天与工作",chat_page],["衣橱",wardrobe],["回忆",memories],["设置",settings]]:top.add_child(button(pair[0],pair[1],130))
- content=Control.new();content.position=Vector2(25,88);content.size=Vector2(1030,570);root.add_child(content)
- msg=label("",15,Color("c7edff"));msg.position=Vector2(30,684);root.add_child(msg)
+ content=Control.new();root.add_child(content);msg=Label.new();root.add_child(msg)
 func clear_content():
  for node in content.get_children():node.queue_free()
-func panel_at(pos: Vector2,size: Vector2) -> VBoxContainer:
- var panel=PanelContainer.new();panel.position=pos;panel.size=size;panel.add_theme_stylebox_override("panel",style(Color("0c2134ee")));content.add_child(panel)
- var box=VBoxContainer.new();box.add_theme_constant_override("separation",12);panel.add_child(box);return box
-func toast(text: String):msg.text=text;toast_timer=5
-func open_page():leave_desktop();clear_content();mode="home";view.hide()
-func portrait(box: VBoxContainer,size=Vector2(240,290)):
- var container=SubViewportContainer.new();container.custom_minimum_size=size;container.stretch=true;box.add_child(container)
- var viewport=SubViewport.new();viewport.size=Vector2i(size);viewport.transparent_bg=true;container.add_child(viewport)
- var actor=View.new();actor.frames=frames;actor.appearance=Save.data.wear;actor.body_variant=body_variant();actor.position=Vector2((size.x-216)/2,maxf(0,(size.y-252)/2));viewport.add_child(actor)
+func toast(text: String):pet_say(text,true)
+func open_page():interactions.overview()
 func body_variant() -> String:
  var weight=float(Save.data.pet.get("body_weight",50.0))
  return "hungry" if weight<35 else "fed" if weight>65 else "normal"
-func meter(box: VBoxContainer,title: String,value: float,color: Color):
- box.add_child(label(title+"  "+str(int(value)),16))
- var bar=ProgressBar.new();bar.custom_minimum_size=Vector2(240,9);bar.show_percentage=false;bar.value=value;bar.add_theme_stylebox_override("background",style(Color("142c3e"),Color("142c3e"),4));bar.add_theme_stylebox_override("fill",style(color,color,4));box.add_child(bar)
 func pet_overview():
- open_page()
- var left=panel_at(Vector2.ZERO,Vector2(300,570));left.add_child(label("今天也在你身边",24));portrait(left,Vector2(260,275))
- left.add_child(label("小凛  ·  "+Emotion.label(Save.data.emotion),20,Color("b7e6f5")))
- left.add_child(label("头有点晕，先缓一会儿" if float(Save.data.pet.dizziness)>=25 else "跑累了，正在喘口气" if pet.state=="winded" else str(Save.data.emotion.reason),15,Color("9bbcd0")))
- left.add_child(label("相伴 %d 天  ·  亲密 %d"%[int(Save.data.pet.days),int(Save.data.bond)],16))
- left.add_child(button("回到桌面",desktop,250))
- var center=panel_at(Vector2(320,0),Vector2(340,570));center.add_child(label("小小的日常",24))
- meter(center,"饱腹",Save.data.hunger,Color("e4c699"));meter(center,"精力",Save.data.energy,Color("9bd3e8"));meter(center,"安心",Save.data.emotion.comfort,Color("a5ddc5"));meter(center,"疲劳",float(Save.data.pet.fatigue),Color("b7bddf"))
- center.add_child(label("今日点心  %d 份"%int(Save.data.food),17))
- var row=HBoxContainer.new();center.add_child(row)
- for i in range(3):
-  var b=button(["霜糖","莓果","奶香"][i],func():Save.data.pet.snack_choice=i;pet_action(1);pet_overview(),85);b.tooltip_text="喂一份"+["霜糖饼干","莓果点心","奶香小鱼"][i];row.add_child(b)
- center.add_child(button("轻轻摸头",func():perform_touch("head");pet_overview(),290));center.add_child(button("去桌面陪她玩",func():desktop();pet_action(3),290))
- center.add_child(label("偏爱："+["霜糖饼干","莓果点心","奶香小鱼"][Save.data.pet.tastes.find(Save.data.pet.tastes.max())],15,Color("adc9dc")))
- var right=panel_at(Vector2(680,0),Vector2(350,570));right.add_child(label("带回来的小礼物",24))
- right.add_child(label("发现 %d 次  ·  收藏 %d / %d"%[int(Save.data.pet.discoveries),Save.data.owned.size(),Catalog.all_items().size()],16))
- right.add_child(label("她会在实际桌面活动时，\n偶尔捡到一件小东西。",16,Color("adc9dc")))
- right.add_child(button("看看衣橱",wardrobe,290))
- var recent=Save.data.pet_diary.slice(-5);recent.reverse()
- for item in recent:
-  var text=label(str(item),13,Color("adc9dc"));text.custom_minimum_size.x=290;text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;right.add_child(text)
+ interactions.overview()
 func wardrobe():
- open_page()
- var side=panel_at(Vector2.ZERO,Vector2(300,570));side.add_child(label("小凛的衣橱",25));portrait(side,Vector2(260,280))
- side.add_child(label("她选了："+Catalog.name_of(Save.data.wear.outfit),15))
- side.add_child(label("发型："+Catalog.hair_of(Save.data.wear.outfit),15,Color("adc9dc")))
- for slot in ["head","neck","brooch"]:
-  if Save.data.wear[slot]!="":side.add_child(button(Catalog.name_of(Save.data.wear[slot])+" ×",func():Save.unequip(slot);wardrobe(),250))
- side.add_child(label("她会自己挑选服装与发型。",14,Color("adc9dc")))
- var pane=panel_at(Vector2(320,0),Vector2(710,570));pane.add_child(label("桌面拾获 · %d / %d"%[Save.data.owned.size(),Catalog.all_items().size()],23))
- var tabs=HBoxContainer.new();pane.add_child(tabs)
- tabs.add_child(button("饰品搭配",func():wardrobe_kind="accessories";wardrobe(),200))
- tabs.add_child(button("她的衣箱",func():wardrobe_kind="outfits";wardrobe(),200))
- var scroll=ScrollContainer.new();scroll.custom_minimum_size=Vector2(665,420);pane.add_child(scroll)
- var grid=GridContainer.new();grid.columns=3;grid.add_theme_constant_override("h_separation",12);grid.add_theme_constant_override("v_separation",12);scroll.add_child(grid)
- for item in (Catalog.ACCESSORIES if wardrobe_kind=="accessories" else Catalog.OUTFITS):
-  var card=VBoxContainer.new();card.custom_minimum_size=Vector2(207,205);grid.add_child(card)
-  var picture=TextureRect.new();picture.texture=view.portrait_texture(item.id);picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;picture.custom_minimum_size=Vector2(200,140)
-  picture.modulate=Color.WHITE if item.id in Save.data.owned else Color(.65,.7,.75,.5);card.add_child(picture)
-  card.add_child(label(item.name,15))
-  var owned=item.id in Save.data.owned;var worn=Save.data.wear[Catalog.slot(item.id)]==item.id
-  if Catalog.slot(item.id)=="outfit":
-   card.add_child(label("她正在穿" if worn else "她会自己选择" if owned else "桌面随机拾获",14,Color("adc9dc")))
-   card.add_child(label(str(item.get("hair","")),13,Color("90aebf")))
-  else:
-   var b=button("已佩戴" if worn else "戴上" if owned else "桌面随机拾获",func():Save.equip(item.id);wardrobe(),200);b.disabled=not owned or worn;card.add_child(b)
-var memory_filter=""
-var memory_type="all"
+ interactions.wardrobe()
 func memories():
- open_page()
- var left=panel_at(Vector2.ZERO,Vector2(300,570));left.add_child(label("记住的事情",24))
- var search=LineEdit.new();search.placeholder_text="搜索记忆…";search.text=memory_filter;left.add_child(search)
- search.text_submitted.connect(func(value):memory_filter=value;memories())
- var types=OptionButton.new();types.add_item("全部类型")
- for kind in Memory.TYPES:types.add_item(kind)
- types.selected=0 if memory_type=="all" else Memory.TYPES.find(memory_type)+1
- types.item_selected.connect(func(index):memory_type="all" if index==0 else Memory.TYPES[index-1];memories());left.add_child(types)
- left.add_child(button("新增明确记忆",func():edit_memory({}),250))
- left.add_child(button("生活日记与收藏",diary_page,250))
- left.add_child(button("导出全部存档与记忆",func():file_dialog(false),250))
- left.add_child(button("导入存档与记忆",func():file_dialog(true),250))
- left.add_child(button("恢复上次备份",func():toast("已恢复" if Save.restore() else "暂无备份");memories(),250))
- left.add_child(label("只有你明确要求记住的信息
-会进入长期事实记忆。
-敏感条目不发送给模型。",14,Color("adc9dc")))
- var right=panel_at(Vector2(320,0),Vector2(710,570));right.add_child(label("本机长期记忆 · %d 条"%Save.data.memories.size(),24))
- var scroll=ScrollContainer.new();scroll.custom_minimum_size=Vector2(660,470);right.add_child(scroll)
- var list=VBoxContainer.new();list.custom_minimum_size.x=630;scroll.add_child(list)
- for entry in Save.data.memories:
-  if memory_type!="all" and entry.type!=memory_type:continue
-  if memory_filter!="" and not str(entry.content).to_lower().contains(memory_filter.to_lower()):continue
-  var text=label(("★ " if entry.get("pinned",false) else "")+str(entry.content),16);text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;text.custom_minimum_size.x=620;list.add_child(text)
-  list.add_child(label(str(entry.type)+" · "+str(entry.source)+( " · 敏感" if entry.get("sensitive",false) else ""),12,Color("adc9dc")))
-  var row=HBoxContainer.new();list.add_child(row)
-  row.add_child(button("编辑",func():edit_memory(entry),100))
-  row.add_child(button("取消固定" if entry.get("pinned",false) else "固定",func():entry.pinned=not entry.get("pinned",false);Save.write_save();memories(),100))
-  row.add_child(button("删除",func():toast("已删除" if Save.forget_memory(entry.id) else "删除未完成，请检查磁盘空间");clear_memory_context();memories(),100))
+ interactions.memories()
 func clear_memory_context():
  clear_chat_session()
  if is_instance_valid(bubble):bubble.cancel();bubble.history.clear();bubble.full_reply="";bubble.output.clear()
 func edit_memory(entry: Dictionary):
- var dialog=ConfirmationDialog.new();dialog.title="编辑长期记忆";dialog.ok_button_text="保存";dialog.cancel_button_text="取消";dialog.size=Vector2i(560,320);add_child(dialog)
- var box=VBoxContainer.new();dialog.add_child(box)
- var text=TextEdit.new();text.custom_minimum_size=Vector2(520,180);text.text=str(entry.get("content",""));box.add_child(text)
- var sensitive=CheckBox.new();sensitive.text="敏感信息（仅本地查看，不提供给 AI）";sensitive.button_pressed=entry.get("sensitive",false);box.add_child(sensitive)
- dialog.confirmed.connect(func():
-  var value=text.text.strip_edges().substr(0,2000)
-  if value!="":
-   if entry.is_empty():
-    var id=Memory.remember(Save.data.memories,value)
-    for item in Save.data.memories:
-     if item.id==id:item.sensitive=sensitive.button_pressed
-   else:entry.content=value;entry.sensitive=sensitive.button_pressed;entry.updated=Time.get_unix_time_from_system();entry.confirmed=true;entry.inferred=false
-   clear_memory_context();Save.write_save();memories()
-  dialog.queue_free()
- )
- dialog.canceled.connect(dialog.queue_free);dialog.popup_centered()
+ interactions.edit_memory(entry)
 func diary_page():
- open_page()
- var left=panel_at(Vector2.ZERO,Vector2(300,570));left.add_child(label("桌边的小收藏",24))
- left.add_child(button("返回记忆管理",memories,250))
- for name in Save.data.collections:left.add_child(label("✧ "+name+" ×"+str(int(Save.data.collections[name])),16))
- var right=panel_at(Vector2(320,0),Vector2(710,570));right.add_child(label("一起度过的日子",24))
- var scroll=ScrollContainer.new();scroll.custom_minimum_size=Vector2(660,480);right.add_child(scroll);var list=VBoxContainer.new();list.add_theme_constant_override("separation",14);scroll.add_child(list)
- var entries=Save.data.pet_diary.duplicate();entries.append(Save.Life.day_summary(Time.get_date_string_from_system(),Save.data.life.daily));entries.reverse()
- for entry in entries:
-  var l=label(str(entry),15,Color("b4cfdf"));l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;l.custom_minimum_size.x=610;list.add_child(l)
+ interactions.diary()
 func chat_page():
- open_page();mode="chat";chat_generation+=1
- var box=panel_at(Vector2(75,0),Vector2(880,570))
- box.add_child(label("和小凛聊天 · 轻量工作",24))
- chat_status=label("正在连接本机记忆服务…",14,Color("a7c6d8"));box.add_child(chat_status)
- chat_log=RichTextLabel.new();chat_log.custom_minimum_size=Vector2(820,345);chat_log.size_flags_vertical=Control.SIZE_EXPAND_FILL
- chat_log.add_theme_font_override("normal_font",font);chat_log.add_theme_font_size_override("normal_font_size",16)
- chat_log.add_theme_color_override("default_color",Color("e2f0fa"));box.add_child(chat_log)
- var quick=HBoxContainer.new();box.add_child(quick)
- for pair in [["帮我列计划","请根据我接下来提供的目标，先列出可执行的计划和需要确认的问题。"],["整理思路","请帮我梳理下面的问题，区分事实、推测和下一步。"],["写作草稿","请根据我接下来提供的要求写一份草稿，先不要发布或发送。"]]:
-  quick.add_child(button(pair[0],func():set_chat_prompt(pair[1]),190))
- quick.add_child(button("清空会话",clear_chat_session,180))
- var row=HBoxContainer.new();box.add_child(row)
- chat_input=LineEdit.new();chat_input.custom_minimum_size=Vector2(690,44);chat_input.placeholder_text="输入消息或工作需求…";chat_input.max_length=4000
- chat_input.text_submitted.connect(func(_text):send_chat());row.add_child(chat_input)
- row.add_child(button("发送",send_chat,100))
- chat_log.append_text("简单寒暄可离线回复；分析与写作使用 DeepSeek。最近对话保存在运行内存；用“记住：……”明确保存本机长期记忆。\n\n")
- var req=HTTPRequest.new();req.timeout=8;add_child(req)
- req.request_completed.connect(func(result: int,code: int,_headers: PackedStringArray,body: PackedByteArray):
-  req.queue_free()
-  if mode!="chat" or not is_instance_valid(chat_status): return
-  if result!=HTTPRequest.RESULT_SUCCESS or code!=200:
-   chat_status.text="基础对话可用；DeepSeek 桥接未启动。";return
-  var data=JSON.parse_string(body.get_string_from_utf8())
-  if data is Dictionary: chat_status.text="已连接 · "+str(data.get("model","DeepSeek"))
- )
- req.request("http://127.0.0.1:8766/status")
+ interactions.history()
 func set_chat_prompt(prompt: String):
- if is_instance_valid(chat_input):
-  chat_input.text=prompt
-  chat_input.grab_focus()
+ open_bubble();bubble.input.text=prompt;bubble.input.grab_focus()
 func clear_chat_session():
+ Save.data.short_term=[]
  chat_history.clear();chat_generation+=1
  if is_instance_valid(chat_log): chat_log.clear()
  if is_instance_valid(chat_status): chat_status.text="当前会话已清空"
@@ -277,7 +165,7 @@ func basic_reply(message: String) -> String:
  if text in ["晚安","晚上好"]: return "晚上好。需要我陪你聊一会儿吗？"
  if text in ["谢谢","谢谢你","多谢"]: return "不客气，有需要随时叫我。"
  if text in ["你是谁","你叫什么","你叫什么名字"]: return "我是小凛，住在桌面上的小狐狸。简单聊天我能直接回应；复杂问题会请 DeepSeek 帮我一起处理。"
- if text in ["你会做什么","你能做什么","帮助","help"]: return "我能陪你聊几句，也能用 DeepSeek 帮你列计划、整理思路和写草稿。涉及实际操作时，我会先说明需要什么。"
+ if text in ["你会做什么","你能做什么","帮助","help"]: return "我会在桌面上陪你聊天、玩耍，也会记住你明确想让我记住的事。想摸摸头，或一起玩球都可以。"
  return ""
 func feed_path_allowed(path: String) -> bool:
  if OS.get_name()!="Windows" or not path.is_absolute_path() or not FileAccess.file_exists(path): return false
@@ -300,13 +188,7 @@ func on_files_dropped(files: PackedStringArray):
  var bytes=file.get_length();file.close()
  if bytes>50*1024*1024: pet_say("文件超过 50 MB，这次先不吃。",true);return
  pending_feed_file=path;pending_feed_size=bytes;pending_feed_mtime=FileAccess.get_modified_time(path)
- if not is_instance_valid(feed_dialog):
-  feed_dialog=ConfirmationDialog.new();feed_dialog.title="确认文件喂食";feed_dialog.ok_button_text="移到回收站并喂食";feed_dialog.cancel_button_text="取消"
-  feed_dialog.confirmed.connect(confirm_file_feed)
-  feed_dialog.canceled.connect(func():pending_feed_file="")
-  add_child(feed_dialog)
- feed_dialog.dialog_text="要把《%s》（%.1f MB）移到 Windows 回收站吗？\n此操作会改变文件位置，取消则保持原样。"%[path.get_file(),float(bytes)/1048576.0]
- feed_dialog.popup_centered(Vector2i(580,220))
+ interactions.confirm_feed(path,bytes)
 func confirm_file_feed():
  var path=pending_feed_file;pending_feed_file=""
  if not feed_path_allowed(path): pet_say("文件位置已变化，喂食取消。",true);return
@@ -330,78 +212,33 @@ func confirm_file_feed():
  Save.diary("接过一个文件并送进回收站")
  Save.write_save();pet.change("feed",4);pet_say("收到啦，放进回收站了。",true)
 func send_chat():
- if chat_busy or not is_instance_valid(chat_input) or not is_instance_valid(chat_log): return
- var message=chat_input.text.strip_edges()
- if message.is_empty(): return
- var request_generation=chat_generation
- chat_input.clear();chat_busy=true;chat_status.text="小凛正在思考…"
- chat_log.append_text("你："+message+"\n")
- var local=bubble_local(message)
- if local!="":
-  chat_log.append_text("小凛："+local+"\n\n")
-  chat_history.append({"role":"user","content":message});chat_history.append({"role":"assistant","content":local})
-  if chat_history.size()>12: chat_history=chat_history.slice(chat_history.size()-12)
-  chat_status.text="基础对话 · 离线";chat_busy=false;return
- var req=HTTPRequest.new();req.timeout=90;add_child(req)
- req.request_completed.connect(func(result: int,code: int,_headers: PackedStringArray,body: PackedByteArray):
-  req.queue_free();chat_busy=false
-  if mode!="chat" or request_generation!=chat_generation or not is_instance_valid(chat_log): return
-  var data=JSON.parse_string(body.get_string_from_utf8())
-  if result==HTTPRequest.RESULT_SUCCESS and code==200 and data is Dictionary:
-   chat_log.append_text("小凛："+str(data.get("reply",""))+"\n\n")
-   chat_history.append({"role":"user","content":message})
-   chat_history.append({"role":"assistant","content":str(data.get("reply",""))})
-   if chat_history.size()>12: chat_history=chat_history.slice(chat_history.size()-12)
-   apply_chat_action(str(data.get("action","")));apply_chat_emotion(str(data.get("emotion","")))
-   chat_status.text="已回复 · "+str(data.get("provider","本机"))
-  else:
-   var error="连接失败或模型不可用"
-   if data is Dictionary: error=str(data.get("error",error))
-   chat_log.append_text("系统："+error+"\n\n");chat_status.text=error
- )
- var payload=JSON.stringify({"message":message,"history":chat_history,"state":chat_context(message)})
- var error=req.request("http://127.0.0.1:8766/chat",["Content-Type: application/json"],HTTPClient.METHOD_POST,payload)
- if error!=OK:
-  req.queue_free();chat_busy=false;chat_log.append_text("系统：无法连接本机核心。\n\n");chat_status.text="本机核心未启动"
+ if is_instance_valid(bubble):bubble.send()
 func settings():
- open_page();var panel=panel_at(Vector2(160,0),Vector2(710,570));panel.add_child(label("安静而自在",25))
- var scroll=ScrollContainer.new();scroll.custom_minimum_size=Vector2(660,490);panel.add_child(scroll);var box=VBoxContainer.new();scroll.add_child(box)
- var modes=HBoxContainer.new();box.add_child(modes)
- for pair in [["自由","free"],["安静","quiet"],["工作","work"],["睡眠","sleep"]]:
-  modes.add_child(button(pair[0]+(" ✓" if Save.data.life.mode==pair[1] else ""),func():set_life_mode(pair[1]);settings(),145))
- for pair in [["自主生活","autonomy"],["自主运动","exercise"],["主动交流","proactive"]]:
-  box.add_child(button(pair[0]+"："+("开" if Save.data.life[pair[1]] else "关"),func():Save.data.life[pair[1]]=not Save.data.life[pair[1]];Save.write_save();settings(),600))
- for pair in [["整屏活动",18,Save.data.pet.whole_screen],["办公避让",11,Save.data.pet.office],["图标互动",19,Save.data.pet.icons],["勿扰",13,Save.data.quiet]]:
-  box.add_child(button(pair[0]+"："+("开" if pair[2] else "关"),func():pet_action(pair[1]);settings(),600))
- var row=HBoxContainer.new();box.add_child(row);row.add_child(button("导出存档",func():file_dialog(false),295));row.add_child(button("导入存档",func():file_dialog(true),295))
- box.add_child(button("恢复上次备份",func():toast("已恢复" if Save.restore() else "暂无可用备份"),600))
- box.add_child(button("聊天历史与工作面板",chat_page,600))
- box.add_child(button("找回小凛",func():desktop();pet_action(16),600));box.add_child(button("退出并保存",quit_pet,600))
+ interactions.settings()
 func file_dialog(importing: bool):
- var dialog=FileDialog.new();dialog.access=FileDialog.ACCESS_FILESYSTEM;dialog.file_mode=FileDialog.FILE_MODE_OPEN_FILE if importing else FileDialog.FILE_MODE_SAVE_FILE;dialog.filters=PackedStringArray(["*.json ; 存档"]);dialog.current_file="xiaolin.json";dialog.size=Vector2i(760,480);root.add_child(dialog)
- dialog.file_selected.connect(func(path):
-  if importing:
-   var parsed=JSON.parse_string(FileAccess.get_file_as_string(path))
-   if parsed is Dictionary and int(Save.numeric(parsed.get("version",0))) in [4,5]:Save.data=Save.sanitize(parsed);clear_memory_context();world.restore(Save.data.props,root.theme);Save.write_save();toast("已导入")
-   else:toast("文件格式不符，进度已保留")
-  else:
-   var file=FileAccess.open(path,FileAccess.WRITE)
-   if file:file.store_string(JSON.stringify(Save.data,"  "));file.close();toast("已导出")
-   else:toast("导出失败")
-  dialog.queue_free()
- );dialog.canceled.connect(dialog.queue_free);dialog.popup_centered()
+ interactions.backup(importing)
 func zone_at(point: Vector2) -> String:
  if point.y<88:return "ear"
  if point.y<124:return "head"
  if point.y>218:return "paw"
+ if point.y<145 and point.x>85 and point.x<140:return "chin"
+ if point.y>175 and point.x>80 and point.x<150:return "belly"
  if point.x<65 or point.x>165:return "tail"
  return "body"
 func perform_touch(kind: String):
+ if repeated_touch_kind==kind and time-repeated_touch_time<1.2:repeated_touch_count+=1
+ else:repeated_touch_count=1
+ repeated_touch_kind=kind;repeated_touch_time=time
+ if repeated_touch_count>=5:
+  pet.recent_action=kind
+  if pet.state!="sleep":pet.change("flee",2)
+  pet_say("别连续戳啦，慢一点我才能反应过来。",true);return
+ var was_sleeping=pet.state=="sleep";var was_slacking=pet.state=="slack"
  var result=Save.pet_care(kind)
  if result.ok:
   pet.interact(kind)
   if result.get("reward",false) and kind in ["head","body","soothe"]:body.calm(Save.data)
-  pet_reward_sparkle=1.5;pet_say(str(result.get("text","♡")),true)
+  pet_reward_sparkle=1.5;pet_say(Save.Dialogue.touch(kind,Save.data,true) if was_sleeping else Save.Dialogue.line("slacking",Save.data) if was_slacking else str(result.get("text","♡")),true)
  else:pet_say(str(result.get("text","")),true)
 func _input(event):
  if mode=="desktop":desktop_input(event)
@@ -411,11 +248,21 @@ func _process(dt: float):
  if toast_timer>0:toast_timer-=dt
  elif msg:msg.text=""
  if mode=="desktop":
+  track_activity(minf(dt,.1))
+  reflection_poll-=dt
+  if reflection_poll<=0:
+   reflection_poll=300
+   if int(Time.get_datetime_dict_from_system().hour)>=22:Save.reflect_now()
   if not probe_fullscreen:body.tick(Save.data,minf(dt,.1),"sit" if pet_menu.visible or (is_instance_valid(bubble) and bubble.visible) else pet.state,pet_drag)
-  if exercise_pending and pet.state=="stretch" and pet.remaining<=.15:
-   exercise_pending=false;pet.change("jog",12)
-  elif exercise_pending and pet.state!="stretch":exercise_pending=false
-  update_desktop(minf(dt,.1));view.show()
+  if exercise_pending and not exercise.active:
+   exercise_pending=false;invite_exercise("jog")
+  exercise.step(minf(dt,.1),Save.data,pet,pet_menu.visible or probe_fullscreen)
+  for event in exercise.events:
+   if event.type=="finished":
+    Save.record_event("activity",{"action":"exercise:"+str(event.kind),"seconds":event.seconds,"result":"完成" if event.completed else "休息后结束"})
+    Save.diary(Exercise.NAMES.get(event.kind,event.kind)+"活动了 %d 秒，随后休息。"%int(event.seconds));Save.write_save();pet_say(Save.Dialogue.line("exercise",Save.data))
+  exercise.events.clear()
+  update_desktop(minf(dt,.1));interactions.tick();view.visible=not probe_fullscreen;view.set_process(not probe_fullscreen)
   outfit_poll-=dt
   if outfit_poll<=0 and not pet_drag and not pet_menu.visible and pet.state in ["idle","sit","hover","groom","greet"]:
    outfit_poll=15
@@ -423,7 +270,7 @@ func _process(dt: float):
    var change=Save.maybe_change_outfit(Time.get_unix_time_from_system(),int(date.month),int(date.hour))
    if change.changed: pet.change("groom",2.5);pet_reward_sparkle=1.8
   Emotion.tick(Save.data.emotion,minf(dt,.2),Save.data,pet.state in ["sit","sleep","hover"],Save.data.quiet)
-  view.pose=pet.frame_info();view.pet_state=pet.state;view.appearance=Save.data.wear;view.body_variant=body_variant();view.face=pet.direction;view.emotion=Emotion.tag(Save.data.emotion);view.dragging=pet_drag;view.tilt=drag_tilt;view.landing=pet.landing_time;view.sparkle=pet_reward_sparkle;view.dizziness=float(Save.data.pet.dizziness)
+  view.pose=pet.frame_info();view.pet_state="think" if is_instance_valid(bubble) and bubble.visible and bubble.busy else pet.state;view.appearance=Save.data.wear;view.body_variant=body_variant();view.body_weight=float(Save.data.pet.body_weight);view.face=pet.direction;view.emotion=Emotion.tag(Save.data.emotion);view.dragging=pet_drag;view.tilt=drag_tilt;view.landing=pet.landing_time;view.sparkle=pet_reward_sparkle;view.dizziness=float(Save.data.pet.dizziness)
  queue_redraw()
  if "--capture" in OS.get_cmdline_user_args() and time>5 and not screen_shot:
   screen_shot=true
@@ -440,22 +287,14 @@ func _draw():
    draw_string(font,Vector2(12,17),pet_speech.substr(0,15),HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("e0f3fc"))
    draw_string(font,Vector2(12,32),pet_speech.substr(15,15),HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("e0f3fc"))
   return
- draw_rect(Rect2(0,0,1080,720),Color("091c2b"))
- for i in range(14):
-  var p=Vector2(i*96,400+sin(i*1.2)*260);draw_circle(p,160,Color(.15,.34,.43,.08))
 func setup_pet():
  pet_menu=PopupMenu.new(); add_child(pet_menu); pet_menu.theme=root.theme
  pet_menu.add_theme_font_size_override("font_size",16)
- var entries={0:"状态、收藏与陪伴日记",1:"喂一份点心",2:"摸摸头",3:"陪她玩一会儿",4:"睡觉 / 唤醒",5:"叫她过来"}
- for id in entries: pet_menu.add_item(entries[id],id)
+ for pair in [[23,"和小凛聊天"],[0,"身边的小日常"],[34,"吃点什么"],[20,"换件衣服"],[31,"玩具与小物"],[32,"一起运动"]]:pet_menu.add_item(pair[1],pair[0])
+ var play_menu=PopupMenu.new();play_menu.name="Play";play_menu.theme=root.theme;pet_menu.add_child(play_menu);play_menu.add_item("冰晶接球",33);play_menu.add_item("霜星翻牌",35);play_menu.id_pressed.connect(pet_action);pet_menu.add_submenu_item("一起玩","Play")
  pet_menu.add_separator()
- for pair in [[10,"自由散步"],[11,"办公避让"],[12,"窗口边缘行走"],[13,"勿扰模式"]]: pet_menu.add_check_item(pair[1],pair[0])
- pet_menu.add_check_item("整屏巡游",18); pet_menu.add_check_item("图标互动",19)
- pet_menu.add_item("专注 25 分钟 / 取消",14); pet_menu.add_item("切换大小",15); pet_menu.add_item("找回小凛 · 重置位置",16); pet_menu.add_item("靠边休息",17)
- pet_menu.add_separator(); pet_menu.add_item("聊天与工作",23); pet_menu.add_item("衣橱",20); pet_menu.add_item("回忆与收藏",21); pet_menu.add_item("设置",22)
- pet_menu.add_separator()
- for pair in [[31,"玩具与生活道具"],[32,"邀请慢跑"],[33,"接球挑战 / 结束"],[34,"食物菜单"],[35,"记忆翻牌"],[36,"反应力挑战"],[37,"猜拳"]]:pet_menu.add_item(pair[1],pair[0])
- pet_menu.add_separator(); pet_menu.add_item("退出并保存",30)
+ for pair in [[5,"叫她过来"],[4,"睡觉 / 唤醒"],[14,"专注 25 分钟"],[21,"回忆与日记"],[22,"身边的设置"]]:pet_menu.add_item(pair[1],pair[0])
+ pet_menu.add_separator();pet_menu.add_item("退出并保存",30)
  pet_menu.id_pressed.connect(pet_action)
  pet_menu.about_to_popup.connect(sync_pet_menu)
  get_viewport().gui_embed_subwindows=false
@@ -466,9 +305,6 @@ func setup_pet():
    if _button==MOUSE_BUTTON_LEFT and mode=="desktop": pet_action(0)
   )
 func sync_pet_menu():
- for pair in [[10,bool(Save.data.pet.roam)],[11,bool(Save.data.pet.office)],[12,bool(Save.data.pet.edges)],[13,bool(Save.data.quiet)],[18,bool(Save.data.pet.whole_screen)],[19,bool(Save.data.pet.icons)]]:
-  pet_menu.set_item_checked(pet_menu.get_item_index(pair[0]),pair[1])
- pet_menu.set_item_text(pet_menu.get_item_index(1),"喂点心（剩余 %d）"%int(Save.data.food))
  pet_menu.set_item_text(pet_menu.get_item_index(4),"唤醒小凛" if pet.state=="sleep" else "让小凛睡觉")
  pet_menu.set_item_text(pet_menu.get_item_index(14),"取消专注" if float(Save.data.pet.focus_end)>Time.get_unix_time_from_system() else "专注 25 分钟")
 func screen_areas() -> Array:
@@ -481,7 +317,7 @@ func screen_areas() -> Array:
 func desktop():
  if mode=="desktop": return
  if mode!="home" or ui_ever_opened:
-  saved_window_position=get_window().position; saved_window_size=get_window().size
+  saved_window_position=get_window().position
  Engine.max_fps=30
  Save.write_save(); clear_content(); mode="desktop"; root.hide(); view.show()
  var win=get_window()
@@ -507,25 +343,12 @@ func desktop():
  if DisplayServer.get_name()!="headless": win.size=Vector2i(Vector2(216,252)*pet.scale_factor); win.position=Vector2i(pet.pos)
  pet_mask_key=""; start_helper(); toast_timer=0; get_window().show()
 func leave_desktop():
- if is_instance_valid(world):world.set_display(false)
- if is_instance_valid(mini_game):mini_game.hide()
- if is_instance_valid(bubble):bubble.dismiss()
- if mode!="desktop": return
- Engine.max_fps=60
- save_pet_position(); stop_helper(); pet_drag=false; get_viewport().transparent_bg=false
- var win=get_window()
- if DisplayServer.get_name()!="headless":
-  DisplayServer.window_set_mouse_passthrough(PackedVector2Array())
-  win.transparent_bg=false; win.transparent=false; win.borderless=false; win.always_on_top=false; win.unresizable=false
-  win.content_scale_size=Vector2i(1080,720); win.size=saved_window_size
-  var area=DisplayServer.screen_get_usable_rect()
-  if not Rect2i(area).intersects(Rect2i(saved_window_position,saved_window_size)): saved_window_position=area.position+(area.size-saved_window_size)/2
-  win.position=saved_window_position; win.call_deferred("grab_focus")
- ui_ever_opened=true; root.show(); view.hide(); mode="home"
+ interactions.overview()
 func save_pet_position():
  Save.data.pet.position=[pet.pos.x,pet.pos.y]; Save.data.pet.scale=pet.scale_factor; Save.data.pet.sleep=pet.state=="sleep" and pet.manual_sleep
  Save.write_save()
 func quit_pet():
+ flush_activity()
  if is_instance_valid(world):world.save_positions()
  save_pet_position(); stop_helper(); get_tree().quit()
 func on_close_requested():
@@ -538,7 +361,7 @@ func desktop_input(event):
   if event.button_index==MOUSE_BUTTON_LEFT:
    if event.pressed:
     Engine.max_fps=60
-    touch_started=time; touch_zone=zone_at(event.position); touch_double=event.double_click; drag_reversals=0; drag_last_sign=0; rough_window=time
+    touch_started=time;touch_brush=event.shift_pressed; touch_zone=zone_at(event.position); touch_double=event.double_click; drag_reversals=0; drag_last_sign=0; rough_window=time
     pet_drag=true; drag_started=Vector2(DisplayServer.mouse_get_position()); drag_previous_mouse=drag_started; drag_velocity=Vector2.ZERO; drag_tilt=0; drag_original_state=pet.state
     DisplayServer.window_set_mouse_passthrough(PackedVector2Array()); pet_mask_key="drag"
     pet_drag_offset=DisplayServer.mouse_get_position()-get_window().position; pet.velocity=Vector2.ZERO; pet.change("drag",999)
@@ -549,33 +372,36 @@ func desktop_input(event):
   if pet_menu.visible: pet_menu.hide()
 func release_pet_drag():
  if not pet_drag: return
- pet_drag=false; var moved=Vector2(DisplayServer.mouse_get_position()).distance_to(drag_started)>6
+ pet_drag=false; var moved=Vector2(DisplayServer.mouse_get_position()).distance_to(drag_started)>6 and not touch_brush
  pet.pos=Vector2(get_window().position); pet.velocity=Vector2.ZERO; pet.support_id=""; pet.grounded=false
  if not moved:
-  perform_touch("double" if touch_double else "soothe" if time-touch_started>1.1 else touch_zone)
+  pet.state=drag_original_state
+  perform_touch("brush" if touch_brush else "double" if touch_double else "hug" if time-touch_started>1.1 else touch_zone)
  else:
   pet.change("idle",8); pet.velocity=Vector2(clampf(drag_velocity.x*.2,-200,200),clampf(drag_velocity.y*.15,-130,180))
   if drag_reversals>=5: Save.rough(); pet_say(Emotion.response("rough",Save.data.emotion),true)
   Save.data.pet.favorite_spot=[pet.pos.x,pet.pos.y]
+  Save.record_event("rest_spot",{"x":pet.pos.x,"y":pet.pos.y})
  body.release()
  if float(Save.data.pet.dizziness)>=35 and moved: pet.change("dizzy",12);pet_say("晕乎乎……先坐一会儿。",true)
  save_pet_position()
 func pet_say(text: String,manual=false,duration=5.0):
  if not manual:
   var now=Time.get_unix_time_from_system();var hour=int(Time.get_datetime_dict_from_system().hour);var config=Save.Life.settings()
-  if Save.data.quiet or not Save.data.life.proactive or Save.data.life.mode in ["quiet","work","sleep"] or float(Save.data.pet.focus_end)>now or probe_fullscreen or hour>=int(config.quiet_start_hour) or hour<int(config.quiet_end_hour):return
-  if now-float(Save.data.life.last_proactive)<float(config.proactive_cooldown_seconds):return
+  if Save.data.quiet or not Save.data.life.proactive or Save.data.life.mode in ["quiet","work","sleep"] or float(Save.data.pet.focus_end)>now or probe_fullscreen or in_quiet_hours(hour):return
+  if now-float(Save.data.life.last_proactive)<float(Save.data.chat_settings.proactive_cooldown):return
   Save.data.life.last_proactive=now
  pet_speech=text; pet_speech_until=time+duration; pet_mask_key=""
 func drain_pet_events(manual=false):
  for event in pet.events:
-  if event.type=="say":
+  if event.type=="exercise_request":exercise_pending=true
+  elif event.type=="say":
    if manual: pet_say(event.text,true)
   elif event.type=="need_action":
    if event.action=="drink":
     if is_instance_valid(world) and world.objects.has("water") and world.objects.water.enabled:
      world.visit("water",pet);continue
-    Save.data.life.thirst=minf(100,float(Save.data.life.thirst)+45);Save.diary("喝了一碗水")
+    Save.data.life.thirst=minf(100,float(Save.data.life.thirst)+45);Save.diary("喝了一碗水");Save.record_event("drink",{})
    elif event.action=="feed":
     if is_instance_valid(world) and world.objects.has("food") and world.objects.food.enabled:
      world.visit("food",pet);continue
@@ -631,12 +457,14 @@ func pet_action(id: int):
   23: open_bubble()
   30: quit_pet()
   31: world_page()
-  32: apply_chat_action("jog")
+  32: exercise_page()
   33:
+   if is_instance_valid(bubble):bubble.dismiss()
+   if is_instance_valid(mini_game) and mini_game.visible:mini_game.finish();mini_game.hide()
    if world.game:world.finish_game()
    else:world.summon("ball",pet.pos+Vector2(-150,140),root.theme);world.start_game()
   34: food_page()
-  35,36,37: open_mini_game({35:"memory",36:"reaction",37:"rps"}[id])
+  35: open_mini_game("memory")
 func update_probe(dt: float):
  probe_timer-=dt
  if probe_timer>0: return
@@ -656,13 +484,23 @@ func update_probe(dt: float):
  if parsed.get("icons") is Array:
   for icon in parsed.icons:
    if icon is Dictionary and icon.has_all(["id","x","y","w","h"]): desktop_icons.append(icon)
- probe_idle=maxf(0,float(parsed.get("idle",999))); probe_fullscreen=bool(parsed.get("fullscreen",false)); probe_work=parsed.get("foreground",{}) if parsed.get("foreground",{}) is Dictionary else {}
+ hotkey_available=bool(parsed.get("hotkey_available",false))
+ var serial=int(parsed.get("chat_hotkey",0))
+ if serial>hotkey_serial and not bool(parsed.get("fullscreen",false)) and Save.data.chat_settings.global_hotkey:call_deferred("open_bubble")
+ hotkey_serial=serial
+ previous_idle=probe_idle
+ probe_idle=maxf(0,float(parsed.get("idle",999)));
+ if previous_idle>300 and probe_idle<3:
+  Save.record_event("return",{});pet_say(Save.Dialogue.line("greetings",Save.data))
+ probe_fullscreen=bool(parsed.get("fullscreen",false)); probe_work=parsed.get("foreground",{}) if parsed.get("foreground",{}) is Dictionary else {}
 func update_desktop(dt: float):
- Engine.max_fps=60 if pet_drag else 30 if pet.state in ["walk","jog","sprint","float","follow","flee","play","shelter"] or not pet.grounded else 12 if pet.state=="sleep" else 20
+ Engine.max_fps=5 if probe_fullscreen else 60 if pet_drag or (is_instance_valid(mini_game) and mini_game.visible) or (is_instance_valid(world) and world.game) else 30 if pet.state in ["walk","jog","sprint","float","follow","flee","play","shelter"] or not pet.grounded else 12 if pet.state=="sleep" else 20
  if pet_drag:
   # Poll the button as well, since a release can occur outside the moving window.
   if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): release_pet_drag()
   else:
+   if touch_brush:
+    pet.state="groom";pet.state_time+=dt;return
    var mouse=Vector2(DisplayServer.mouse_get_position()); var areas=screen_areas(); var area=pet.area_for(mouse,areas)
    body.drag(Save.data,mouse-drag_previous_mouse,dt)
    var change_x=mouse.x-drag_previous_mouse.x
@@ -678,20 +516,32 @@ func update_desktop(dt: float):
    get_window().position=Vector2i(pet.pos); return
  update_probe(dt)
  var now=Time.get_unix_time_from_system()
+ if probe_ok and probe_idle<60 and not probe_fullscreen:continuous_work+=dt
+ elif probe_idle>300:continuous_work=0
+ if continuous_work>=3600:
+  continuous_work=0;pet_say("已经坐了好一会儿，方便时让眼睛和肩膀歇一下吧。")
  if float(Save.data.pet.focus_end)>0 and now>=float(Save.data.pet.focus_end):
-  Save.data.pet.focus_end=0; Save.data.mood=minf(100,Save.data.mood+4); Save.diary("完成一次25分钟专注"); Save.write_save(); pet_say("25分钟专注完成，伸个懒腰吧。",true,8)
- var options={"quiet":Save.data.quiet or Save.data.life.mode=="quiet","focus":float(Save.data.pet.focus_end)>now,"fullscreen":probe_fullscreen,"roam":Save.data.pet.roam,"office":Save.data.pet.office,"edges":Save.data.pet.edges,"paused":probe_fullscreen or (is_instance_valid(mini_game) and mini_game.visible) or pet_menu.visible or (is_instance_valid(bubble) and bubble.visible and pet.state not in ["pet","stretch","jog","sit"]),"working":probe_ok and probe_idle<3,"work_rect":pet.rect_of(probe_work),"whole_screen":Save.data.pet.whole_screen,"icons":Save.data.pet.icons,"icon_items":desktop_icons,"emotion":Emotion.tag(Save.data.emotion),"favorite_spot":Save.data.pet.favorite_spot,"hour":Time.get_datetime_dict_from_system().hour}
+  Save.data.pet.focus_end=0; Save.data.mood=minf(100,Save.data.mood+4); Save.diary("完成一次25分钟专注");Save.record_event("focus",{"seconds":1500}); Save.write_save(); pet_say("25分钟专注完成，伸个懒腰吧。",true,8)
+ var options={"quiet":Save.data.quiet or Save.data.life.mode=="quiet","focus":float(Save.data.pet.focus_end)>now,"fullscreen":probe_fullscreen,"roam":Save.data.pet.roam,"office":Save.data.pet.office,"edges":Save.data.pet.edges,"paused":interactions.visible() or probe_fullscreen or (is_instance_valid(mini_game) and mini_game.visible) or pet_menu.visible or (is_instance_valid(bubble) and bubble.visible and pet.state not in ["pet","stretch","jog","sit"]),"working":probe_ok and probe_idle<3,"work_rect":pet.rect_of(probe_work),"whole_screen":Save.data.pet.whole_screen,"icons":Save.data.pet.icons,"icon_items":desktop_icons,"emotion":Emotion.tag(Save.data.emotion),"favorite_spot":Save.Growth.preferred_place(Save.data.growth) if not Save.Growth.preferred_place(Save.data.growth).is_empty() else Save.data.pet.favorite_spot,"hour":Time.get_datetime_dict_from_system().hour}
  if is_instance_valid(bubble) and bubble.visible:
   bubble.follow(pet.pos,pet.scale_factor,pet.current_area)
   if probe_fullscreen:bubble.dismiss()
- if probe_fullscreen and is_instance_valid(mini_game):mini_game.hide()
+ if is_instance_valid(mini_game) and mini_game.visible:
+  if probe_fullscreen:mini_game.hide()
+  else:mini_game.follow(pet.pos,pet.scale_factor,pet.current_area)
  var previous_state=pet.state
  pet.tick(dt,screen_areas(),pet_platforms,Vector2(DisplayServer.mouse_get_position()),Save.data,options)
- if is_instance_valid(world) and world.target=="" and pet.state!=previous_state and pet.state in ["sleep","work","stretch"] and not pet.manual_sleep:
-  var kind={"sleep":"bed","work":"desk","stretch":"mat"}[pet.state]
+ if is_instance_valid(world) and world.target=="" and pet.state!=previous_state and pet.state in ["sleep","work","read","write","computer","stretch"] and not pet.manual_sleep:
+  var kind={"sleep":"bed","work":"desk","read":"book","write":"desk","computer":"computer","stretch":"mat"}[pet.state]
   if world.objects.has(kind) and world.objects[kind].enabled and Save.data.life.autonomy:world.visit(kind,pet)
  drain_pet_events()
  if is_instance_valid(world):world.tick(dt,pet,Save.data,screen_areas(),not probe_fullscreen and mode=="desktop" and not Save.data.quiet and Save.data.life.mode=="free" and float(Save.data.pet.focus_end)<=now and not (is_instance_valid(bubble) and bubble.visible) and not (is_instance_valid(mini_game) and mini_game.visible))
+ if is_instance_valid(world) and world.game:
+  if not is_instance_valid(catch_hud):
+   catch_hud=CatchHUD.new();catch_hud.theme=root.theme;add_child(catch_hud);catch_hud.stop_requested.connect(func():world.finish_game())
+  if not probe_fullscreen:
+   catch_hud.refresh(world.score,world.game_left,world.waiting_for_throw);catch_hud.follow(pet.pos,pet.current_area);catch_hud.show()
+  else:catch_hud.hide()
  pet_reward_sparkle=maxf(0,pet_reward_sparkle-dt)
  if DisplayServer.get_name()!="headless":
   get_window().position=Vector2i(pet.pos)
@@ -700,16 +550,18 @@ func update_desktop(dt: float):
  pet_save_timer+=dt
  if pet_save_timer>=30: pet_save_timer=0; save_pet_position()
 func update_pet_mask():
- if DisplayServer.get_name()=="headless" or pet_drag: return
- var info=pet.frame_info(); var bubble=time<pet_speech_until and not probe_fullscreen
- var key="%s:%s:%s:%s"%[str(info),str(bubble),str(pet.scale_factor),str(Save.data.wear)]
- if key==pet_mask_key: return
- pet_mask_key=key
- var points=PackedVector2Array([Vector2(42,55),Vector2(170,55),Vector2(203,140),Vector2(185,248),Vector2(38,248),Vector2(14,160)])
- if bubble: points.append_array(PackedVector2Array([Vector2(4,2),Vector2(212,2),Vector2(212,39),Vector2(4,39)]))
+ if DisplayServer.get_name()=="headless" or pet_drag:return
+ var points=view.visible_polygon()
+ var speech=time<pet_speech_until and not probe_fullscreen
+ if speech:points.append_array(PackedVector2Array([Vector2(3,1),Vector2(213,1),Vector2(213,40),Vector2(3,40)]))
  var hull=Geometry2D.convex_hull(points)
- for i in range(hull.size()): hull[i]*=pet.scale_factor
- DisplayServer.window_set_mouse_passthrough(hull)
+ var canvas=Vector2(216,252)*pet.scale_factor
+ for i in range(hull.size()):
+  hull[i]*=pet.scale_factor
+  hull[i].x=clampf(hull[i].x,0,canvas.x);hull[i].y=clampf(hull[i].y,0,canvas.y)
+ var key=str(hull)
+ if key==pet_mask_key:return
+ pet_mask_key=key;DisplayServer.window_set_mouse_passthrough(hull)
 func start_helper():
  if OS.get_name()!="Windows" or DisplayServer.get_name()=="headless" or helper_pid>0: return
  probe_ok=false
@@ -718,29 +570,39 @@ func start_helper():
  var f=FileAccess.open(path,FileAccess.WRITE)
  if not f: return
  f.store_string(src); f.close()
- helper_pid=OS.create_process("powershell.exe",PackedStringArray(["-NoProfile","-NonInteractive","-WindowStyle","Hidden","-ExecutionPolicy","Bypass","-File",path,"-OutputPath",ProjectSettings.globalize_path("user://desktop_windows.json"),"-ParentPid",str(OS.get_process_id())]),false)
+ hotkey_serial=0
+ var arguments=PackedStringArray(["-NoProfile","-NonInteractive","-WindowStyle","Hidden","-ExecutionPolicy","Bypass","-File",path,"-OutputPath",ProjectSettings.globalize_path("user://desktop_windows.json"),"-ParentPid",str(OS.get_process_id())])
+ if Save.data.chat_settings.global_hotkey:arguments.append("-ChatHotkey")
+ helper_pid=OS.create_process("powershell.exe",arguments,false)
 func stop_helper():
  if helper_pid>0: OS.kill(helper_pid); helper_pid=-1
  pet_platforms=[]; probe_ok=false
 
 func open_bubble():
+ interactions.hide()
+ if is_instance_valid(mini_game) and mini_game.visible:mini_game.finish();mini_game.hide()
  if mode!="desktop":desktop()
  if not is_instance_valid(bubble):
-  bubble=ChatBubble.new();bubble.theme=root.theme;bubble.local_reply=bubble_local;bubble.context_provider=chat_context
-  add_child(bubble);bubble.action_requested.connect(apply_chat_action);bubble.emotion_requested.connect(apply_chat_emotion);bubble.memory_proposed.connect(confirm_memory_candidate)
+  bubble=ChatBubble.new();bubble.theme=root.theme;bubble.history=Save.data.short_term.duplicate(true);bubble.auto_hide_seconds=float(Save.data.chat_settings.auto_hide);bubble.local_reply=bubble_local;bubble.context_provider=chat_context
+  add_child(bubble);bubble.action_requested.connect(apply_chat_action);bubble.emotion_requested.connect(apply_chat_emotion);bubble.memory_proposed.connect(confirm_memory_candidate);bubble.turn_completed.connect(save_chat_turn)
+ bubble.auto_hide_seconds=float(Save.data.chat_settings.auto_hide)
  pet.change("look",8);bubble.follow(pet.pos,pet.scale_factor,pet.current_area);bubble.show();bubble.grab_focus();bubble.input.grab_focus()
 func bubble_local(message: String) -> String:
  if message.begins_with("记住：") or message.begins_with("记住:"):
-  var id=Memory.remember(Save.data.memories,message.substr(3))
-  Save.write_save();return "记下了。你可以在回忆面板中查看、编辑或删除。" if id!="" else "想让我记住什么？"
+  var proposal=Memory.propose_fact(Save.data.memories,message.substr(3))
+  Save.write_save()
+  if proposal.status=="conflict":call_deferred("resolve_memory_conflict",proposal.id);return "这条信息和以前记住的有变化。请你决定更新还是保留。"
+  return "记下了。你可以在回忆面板中查看、编辑或删除。" if proposal.id!="" else "想让我记住什么？"
  if message.contains("今天做了什么"):
-  return Save.Life.day_summary(Time.get_date_string_from_system(),Save.data.life.daily)
+  var today=Time.get_date_string_from_system()
+  if "key:daily:"+today in Save.deleted_memory_ids:return "这天的活动记录已经按你的要求忘记了。"
+  return Save.Events.summary(Save.events_for_day(today),today)
  return basic_reply(message)
 func chat_context(message: String) -> Dictionary:
  var memories=Memory.retrieve(Save.data.memories,message)
  var relevant=[]
- for entry in memories:relevant.append({"type":entry.type,"content":entry.content,"source":entry.source})
- return {"time":Time.get_datetime_string_from_system(),"mood":Emotion.label(Save.data.emotion),"energy":Save.data.energy,"hunger":Save.data.hunger,"fatigue":Save.data.pet.fatigue,"body_weight":Save.data.pet.body_weight,"wear":Save.data.wear,"behavior":pet.state_label(),"today":Save.Life.day_summary(Time.get_date_string_from_system(),Save.data.life.daily),"recent_events":Save.data.pet_diary.slice(-4),"memories":relevant}
+ for entry in memories:relevant.append({"type":entry.type,"content":entry.content,"source":entry.source,"inferred":entry.get("inferred",false),"evidence_ids":entry.get("evidence_ids",[]).slice(0,6)})
+ return {"time":Time.get_datetime_string_from_system(),"mood":Emotion.label(Save.data.emotion),"energy":Save.data.energy,"hunger":Save.data.hunger,"fatigue":Save.data.pet.fatigue,"body_weight":Save.data.pet.body_weight,"wear":Save.data.wear,"behavior":pet.state_label(),"today":Save.Events.summary(Save.events_for_day(Time.get_date_string_from_system()),Time.get_date_string_from_system()) if "key:daily:"+Time.get_date_string_from_system() not in Save.deleted_memory_ids else "该日活动已删除","recent_events":Save.data.pet_diary.slice(-4),"memories":relevant}
 func apply_chat_action(action: String):
  if pet_drag or pet.state in ["sleep","dizzy","winded"]:return
  match action:
@@ -758,51 +620,73 @@ func world_event(action: String,text: String):
   "feed":Save.pet_care("feed")
   "exercise":exercise_pending=true
   "say":pet_say(text,true,8)
-  "toy_finished":Save.Life.touch(Save.data,"play");Save.data.mood=minf(100,float(Save.data.mood)+3);pet_say("这个小玩具还挺有意思的。")
-  "game_finished":Save.diary(text);pet_say(text,true,8);Save.write_save()
-  "prop_used":Save.diary("使用了生活道具："+text)
+  "toy_finished":Save.record_event("toy",{"toy":world.last_toy});Save.Life.touch(Save.data,"play");Save.data.mood=minf(100,float(Save.data.mood)+3);pet_say("这个小玩具还挺有意思的。")
+  "game_finished":
+   Save.record_event("game",{"game":"冰晶接球","score":world.score});Save.diary(text);pet_say(text,true,8);pet.change("greet",3);pet_reward_sparkle=2;Save.write_save()
+   if is_instance_valid(catch_hud):catch_hud.end_result(world.score)
+  "prop_used":
+   Save.diary("使用了生活道具："+text)
+   if text=="water":Save.record_event("drink",{})
+   if text in ["bed","nest","sofa"]:Save.record_event("rest_spot",{"x":pet.pos.x,"y":pet.pos.y})
 
 func world_page():
- open_page();var box=panel_at(Vector2(80,0),Vector2(880,570));box.add_child(label("桌面玩具与生活道具",24))
- box.add_child(label("拖动可以移动或抛出，右键道具可收起。点击生活道具邀请小凛使用。",15))
- var grid=GridContainer.new();grid.columns=4;box.add_child(grid)
- var names={"ball":"小球","yarn":"毛线球","butterfly":"小蝴蝶","bubble":"泡泡","laser":"激光点","frisbee":"飞盘","paper":"小纸团","wand":"逗宠棒","bed":"小床","sofa":"小沙发","water":"水碗","food":"食盆","desk":"小书桌","book":"书本","computer":"小电脑","scale":"体重秤","mat":"运动垫","treadmill":"跑步机"}
- for kind in names:
-  grid.add_child(button(names[kind],func():desktop();world.summon(kind,pet.pos+Vector2(-100,150),root.theme),190))
- box.add_child(button("收起全部道具",func():world.hide_all();world.save_positions();Save.write_save();desktop(),790))
+ interactions.world()
 func food_page():
- open_page();var box=panel_at(Vector2(180,0),Vector2(650,570));box.add_child(label("一起吃点什么",24))
- var grid=GridContainer.new();grid.columns=2;box.add_child(grid)
- var foods=Save.Life.settings().foods
- for id in foods:
-  grid.add_child(button(str(foods[id].name),func():
-   var result=Save.Life.feed(Save.data,id)
-   if result.ok:Emotion.react(Save.data.emotion,"feed",id in Save.Life.food_preferences.get("likes",[]));Save.Life.touch(Save.data,"feed");Save.diary(result.text);Save.write_save();desktop();pet.change("feed",4);pet_say(result.text,true)
-   else:toast(result.text)
-  ,280))
- box.add_child(button("回到桌宠",desktop,580))
-
+ interactions.food()
 func open_mini_game(kind: String):
+ if kind!="memory":return
+ interactions.hide()
+ if is_instance_valid(bubble):bubble.dismiss()
+ if is_instance_valid(world) and world.game:world.finish_game()
+ if is_instance_valid(catch_hud):catch_hud.hide()
  if pet.state in ["sleep","dizzy","winded"] or Save.data.energy<25:pet_say("先休息一会儿，待会再玩吧。",true);return
  if is_instance_valid(mini_game):mini_game.queue_free()
  mini_game=MiniGame.new();mini_game.kind=kind;mini_game.theme=root.theme;add_child(mini_game)
- var area=pet.current_area;mini_game.position=Vector2i(Vector2(clampf(pet.pos.x-200,area.position.x,area.end.x-420),clampf(pet.pos.y-390,area.position.y,area.end.y-390)))
+ mini_game.follow(pet.pos,pet.scale_factor,pet.current_area)
+ mini_game.character_reaction.connect(func(next):pet.change(next,2);pet_reward_sparkle=1.2 if next=="greet" else 0)
  mini_game.finished.connect(func(game_kind,score):
-  Save.diary("一起玩了"+{"memory":"记忆翻牌","reaction":"反应力挑战","rps":"猜拳"}.get(game_kind,game_kind)+"，得分 %d"%score)
+  Save.record_event("game",{"game":game_kind,"score":score})
+  Save.diary("一起玩了"+{"memory":"霜星翻牌"}.get(game_kind,game_kind)+"，得分 %d"%score)
   Save.Life.touch(Save.data,"play");Emotion.react(Save.data.emotion,"play");Save.write_save();pet.change("greet",3)
  )
- pet.change("look",60);mini_game.show()
+ pet.change("look",60);mini_game.show();mini_game.grab_focus()
 
 func apply_chat_emotion(emotion: String):
  if emotion=="joy":Save.data.emotion.joy=minf(100,float(Save.data.emotion.joy)+5)
  elif emotion=="comfort":Save.data.emotion.comfort=minf(100,float(Save.data.emotion.comfort)+3)
 func confirm_memory_candidate(text: String):
- var dialog=ConfirmationDialog.new();dialog.title="这件事要记住吗？";dialog.dialog_text=text.substr(0,1000);dialog.ok_button_text="确认记住";dialog.cancel_button_text="暂不保存";add_child(dialog)
- dialog.confirmed.connect(func():Memory.remember(Save.data.memories,text,"fact","user_confirmed_ai_suggestion",true);Save.write_save();dialog.queue_free())
- dialog.canceled.connect(dialog.queue_free);dialog.popup_centered(Vector2i(480,210))
-
+ interactions.candidate(text)
 func set_life_mode(next: String):
  var previous=str(Save.data.life.mode);Save.data.life.mode=next
  if next=="sleep":pet.sleep_now(true)
  elif previous=="sleep" and pet.state=="sleep":pet.wake()
  Save.write_save()
+
+func track_activity(dt: float):
+ if probe_fullscreen or pet_menu.visible:return
+ var action="toy_chase" if is_instance_valid(world) and world.target!="" else pet.state
+ if action!=activity_state:flush_activity();activity_state=action
+ activity_seconds+=dt
+func flush_activity():
+ if activity_state!="" and activity_seconds>=1:Save.record_event("activity",{"action":activity_state,"seconds":activity_seconds})
+ activity_seconds=0
+func save_chat_turn(message: String,reply: String):
+ Save.data.short_term.append({"role":"user","content":message.substr(0,4000)})
+ Save.data.short_term.append({"role":"assistant","content":reply.substr(0,4000)});Save.data.short_term=Save.data.short_term.slice(-12)
+ Save.record_event("chat",{});Save.write_save()
+func resolve_memory_conflict(id: String):
+ interactions.conflict(id)
+func in_quiet_hours(hour: int) -> bool:
+ var start=int(Save.data.chat_settings.quiet_start);var end=int(Save.data.chat_settings.quiet_end)
+ if start==end:return false
+ return hour>=start or hour<end if start>end else hour>=start and hour<end
+
+func growth_page():
+ interactions.growth()
+func memory_evidence(entry: Dictionary):
+ interactions.evidence(entry)
+func invite_exercise(kind: String) -> bool:
+ if exercise.start(kind,Save.data,pet):pet_say("先热身，再慢慢开始。",true);return true
+ pet_say("先休息或喝点水，状态好了再一起活动。",true);return false
+func exercise_page():
+ interactions.exercise()

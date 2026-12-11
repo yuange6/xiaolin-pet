@@ -49,11 +49,19 @@ if ($LocalZip -and (Test-Path -LiteralPath $LocalZip)) {
         }
         Info "发现最新版本：$ReleaseTag"
     } catch {
-        Info "无法查询最新版本，使用固定版本 v4.2"
-        $ReleaseTag = 'v4.2'
+        Fail '无法查询最新版本，请稍后重试或使用已下载的本地安装包。当前安装保持不变。'
     }
     # 安装包命名规则：XiaolinPet-<去掉v的版本号>-Windows.zip
     $ver      = $ReleaseTag.TrimStart('v')
+    $installedManifest = Join-Path $InstallDir 'version.json'
+    if (Test-Path -LiteralPath $installedManifest) {
+        try {
+            $installedVersion = (Get-Content -LiteralPath $installedManifest -Raw | ConvertFrom-Json).version
+            $localNumber = [version](([string]$installedVersion -split '-')[0])
+            $remoteNumber = [version](($ver -split '-')[0])
+            if ($remoteNumber -lt $localNumber) { Ok "本机版本 $installedVersion 高于公开版本 $ver，保留当前安装。"; return }
+        } catch { Fail '无法校验本机版本信息，停止自动覆盖。请使用明确选择的本地安装包。' }
+    }
     $ZipName  = "XiaolinPet-$ver-Windows.zip"
     $base     = "https://github.com/$Repo/releases/download/$ReleaseTag"
     $DownloadUrl = "$base/$ZipName"
@@ -74,19 +82,23 @@ try {
         Ok "下载完成"
     }
 
-    # ---------- 3. 校验（清单拿不到就跳过） ----------
+    # ---------- 3. 下载包必须通过发布校验 ----------
     $expected = @{}
     if ($SumUrl) {
         try {
             $sumText = (Invoke-WebRequest -Uri $SumUrl -UseBasicParsing).Content
             foreach ($line in ($sumText -split "`r?`n")) {
                 if ($line -match '^\s*([0-9a-fA-F]{64})\s+(.+?)\s*$') {
-                    $expected[$Matches[2].Trim()] = $Matches[1].ToLowerInvariant()
+                    $expected[$Matches[2].Trim().TrimStart('*')] = $Matches[1].ToLowerInvariant()
                 }
             }
         } catch {
-            Info "未能获取校验清单，跳过校验"
+            Fail '未能获取发布校验清单，安装已停止，当前安装保持不变。'
         }
+        if (-not $expected.ContainsKey($ZipName)) { Fail "校验清单缺少 $ZipName" }
+        $archiveHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($archiveHash -ne $expected[$ZipName]) { Fail '安装包校验失败，当前安装保持不变。' }
+        Ok '安装包 SHA256 校验通过'
     }
 
     # ---------- 4. 解压 ----------
@@ -138,7 +150,20 @@ try {
     $copied = $false
     for ($i = 0; $i -lt 5 -and -not $copied; $i++) {
         try {
-            Copy-Item -Path (Join-Path $inner '*') -Destination $InstallDir -Recurse -Force -ErrorAction Stop
+            foreach ($entry in Get-ChildItem -LiteralPath $inner) {
+                if ($entry.Name -eq 'personality' -and $entry.PSIsContainer) {
+                    foreach ($sourceFile in Get-ChildItem -LiteralPath $entry.FullName -File -Recurse) {
+                        $relative = $sourceFile.FullName.Substring($entry.FullName.Length).TrimStart('\')
+                        $targetFile = Join-Path (Join-Path $InstallDir 'personality') $relative
+                        if (-not (Test-Path -LiteralPath $targetFile)) {
+                            New-Item -ItemType Directory -Path (Split-Path -Parent $targetFile) -Force | Out-Null
+                            Copy-Item -LiteralPath $sourceFile.FullName -Destination $targetFile -ErrorAction Stop
+                        }
+                    }
+                } else {
+                    Copy-Item -LiteralPath $entry.FullName -Destination $InstallDir -Recurse -Force -ErrorAction Stop
+                }
+            }
             $copied = $true
         } catch {
             if ($i -eq 4) { Fail "覆盖安装失败：$($_.Exception.Message)" }
@@ -186,5 +211,9 @@ try {
     }
     Ok '完成！以后每次运行同一条命令即可升级到最新版，Key 和存档都不会丢。'
 } finally {
-    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    $resolvedTemp = [IO.Path]::GetFullPath($tmp)
+    $tempParent = [IO.Path]::GetFullPath($env:TEMP).TrimEnd('\')
+    if ((Split-Path -Parent $resolvedTemp).TrimEnd('\') -eq $tempParent -and (Split-Path -Leaf $resolvedTemp) -match '^xiaolin-install-[0-9a-f]{32}$') {
+        Remove-Item -LiteralPath $resolvedTemp -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }

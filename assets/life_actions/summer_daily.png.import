@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://4bf5cjqcubp"
-path="res://.godot/imported/accessories.png-fef36db40e7fc6ac639559ad0728901a.ctex"
+uid="uid://bytvdjfg0glsc"
+path="res://.godot/imported/summer_daily.png-9928c25e8b60eb6e48f2f6e608d111b7.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/accessories.png"
-dest_files=["res://.godot/imported/accessories.png-fef36db40e7fc6ac639559ad0728901a.ctex"]
+source_file="res://assets/life_actions/summer_daily.png"
+dest_files=["res://.godot/imported/summer_daily.png-9928c25e8b60eb6e48f2f6e608d111b7.ctex"]
 
 [params]
 

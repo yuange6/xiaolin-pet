@@ -1,0 +1,19 @@
+{
+  "minimum_seconds": {
+    "rest": 12,
+    "work": 25,
+    "slack": 12,
+    "exercise": 10
+  },
+  "cooldowns": {
+    "drink": 120,
+    "food": 180,
+    "groom": 90,
+    "exercise": 120
+  },
+  "curiosity": 0.65,
+  "playful": 0.65,
+  "lazy": 0.25,
+  "friendly": 0.6,
+  "variation": 8
+}

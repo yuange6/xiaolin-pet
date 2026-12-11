@@ -9,13 +9,17 @@ static func clean(raw: Array) -> Array:
   if not text is String or text.strip_edges().is_empty(): continue
   var id=str(entry.get("id",""))
   if id.is_empty() or ids.has(id) or str(entry.get("type","")) not in TYPES: continue
-  var d={"id":id.substr(0,80),"type":entry.type,"content":text.substr(0,2000),"source":str(entry.get("source","user")).substr(0,100),"tags":[],"created":0.0,"updated":0.0,"last_used":0.0,"uses":0,"importance":50.0,"confidence":1.0,"auto_update":false,"confirmed":bool(entry.get("confirmed",false)),"inferred":bool(entry.get("inferred",false)),"sensitive":bool(entry.get("sensitive",false)),"pinned":bool(entry.get("pinned",false))}
+  var d={"id":id.substr(0,80),"type":entry.type,"content":text.substr(0,2000),"source":str(entry.get("source","user")).substr(0,100),"tags":[],"created":0.0,"updated":0.0,"last_used":0.0,"uses":0,"importance":50.0,"confidence":1.0,"auto_update":false,"confirmed":bool(entry.get("confirmed",false)),"inferred":bool(entry.get("inferred",false)),"sensitive":bool(entry.get("sensitive",false)),"pinned":bool(entry.get("pinned",false)),"derived":bool(entry.get("derived",false)),"logical_key":str(entry.get("logical_key","")).substr(0,160),"status":str(entry.get("status","active")),"evidence_ids":[],"evidence_events":[],"conflicts":[]}
   for key in ["created","updated","last_used","importance","confidence","uses"]:
    var value=entry.get(key,d[key])
    if (value is float or value is int) and is_finite(float(value)): d[key]=maxf(0,float(value))
   if entry.get("tags") is Array:
    for tag in entry.tags.slice(0,12):
     if tag is String: d.tags.append(tag.substr(0,40))
+  for field in ["evidence_ids","conflicts"]:
+   if entry.get(field) is Array:d[field]=entry[field].filter(func(item):return item is String).slice(-4000)
+  if entry.get("evidence_events") is Array:d.evidence_events=entry.evidence_events.filter(func(item):return item is Dictionary and item.get("id") is String and item.get("kind") is String).slice(-128)
+  if d.status not in ["active","pending","superseded"]:d.status="active"
   ids[id]=true;result.append(d)
  return result
 static func remember(entries: Array,text: String,kind="fact",source="user",confirmed=true) -> String:
@@ -33,7 +37,7 @@ static func remember(entries: Array,text: String,kind="fact",source="user",confi
 static func retrieve(entries: Array,query: String,limit=5) -> Array:
  var scored=[];var text=query.to_lower();var now=Time.get_unix_time_from_system()
  for entry in entries:
-  if entry.get("sensitive",false) or not entry.get("confirmed",false): continue
+  if entry.get("sensitive",false) or not entry.get("confirmed",false) or entry.get("status","active")!="active": continue
   var hay=str(entry.content).to_lower()+" "+" ".join(entry.get("tags",[]))
   var hits=0
   for i in range(maxi(0,text.length()-1)):
@@ -51,3 +55,54 @@ static func retrieve(entries: Array,query: String,limit=5) -> Array:
 static func forget(entries: Array,id: String):
  for i in range(entries.size()-1,-1,-1):
   if entries[i].id==id: entries.remove_at(i)
+
+static func fact_key(text: String) -> String:
+ for prefix in ["我的名字是","我叫","以后叫我","请叫我"]:
+  if text.begins_with(prefix):return "user:name"
+ for prefix in ["我最喜欢的颜色是","我最喜欢的食物是","我的生日是","我的职业是","我住在"]:
+  if text.begins_with(prefix):return "user:"+prefix
+ for prefix in ["我不再喜欢","我不喜欢","我喜欢"]:
+  if text.begins_with(prefix):return "preference:"+text.substr(prefix.length()).strip_edges().trim_suffix("。")
+ return ""
+static func propose_fact(entries: Array,text: String,source="user") -> Dictionary:
+ text=text.strip_edges().substr(0,2000)
+ if text.is_empty():return {"status":"empty","id":""}
+ for entry in entries:
+  if entry.type=="fact" and entry.content==text and entry.get("status","active")=="active":return {"status":"duplicate","id":entry.id}
+ var key=fact_key(text);var conflicts=[]
+ if key!="":
+  for entry in entries:
+   if entry.type=="fact" and entry.get("status","active")=="active" and fact_key(entry.content)==key:conflicts.append(entry.id)
+ var id=remember(entries,text,"fact",source,conflicts.is_empty())
+ for entry in entries:
+  if entry.id==id:entry.logical_key=key;entry.conflicts=conflicts;entry.status="active" if conflicts.is_empty() else "pending";entry.inferred=false
+ return {"status":"added" if conflicts.is_empty() else "conflict","id":id}
+static func resolve(entries: Array,id: String,choice: String):
+ var candidate={}
+ for entry in entries:
+  if entry.id==id:candidate=entry;break
+ if candidate.is_empty():return
+ if choice=="old":forget(entries,id);return
+ if choice=="new":
+  for entry in entries:
+   if entry.id in candidate.get("conflicts",[]):entry.status="superseded";entry.updated=Time.get_unix_time_from_system()
+ candidate.status="active";candidate.confirmed=true;candidate.inferred=false;candidate.updated=Time.get_unix_time_from_system()
+static func deletion_set(entries: Array,id: String) -> Array:
+ var removed=[id];var changed=true
+ while changed:
+  changed=false
+  for entry in entries:
+   if entry.id in removed:continue
+   for source_id in entry.get("evidence_ids",[]):
+    if source_id in removed:removed.append(entry.id);changed=true;break
+ return removed
+static func filter_deleted(entries: Array,deleted: Array) -> Array:
+ var blocked=deleted.duplicate();var changed=true
+ while changed:
+  changed=false
+  for entry in entries:
+   if entry.id in blocked:continue
+   if "key:"+str(entry.get("logical_key","")) in blocked:blocked.append(entry.id);changed=true;continue
+   for source_id in entry.get("evidence_ids",[]):
+    if source_id in blocked:blocked.append(entry.id);changed=true;break
+ return entries.filter(func(entry):return entry.id not in blocked)

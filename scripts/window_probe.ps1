@@ -1,4 +1,4 @@
-param([string]$OutputPath,[int]$ParentPid)
+param([string]$OutputPath,[int]$ParentPid,[switch]$ChatHotkey)
 # Local geometry, desktop-icon bounds/names and idle time only. No file edits, contents, keyboard hooks or network.
 $ErrorActionPreference='Stop'
 Add-Type @'
@@ -57,8 +57,21 @@ public class FrostWindows {
   return "{\"utc\":"+utc.ToString("F3",CultureInfo.InvariantCulture)+",\"windows\":["+String.Join(",",result)+"],\"foreground\":"+(has&&fgPid!=own?Box(fg,"foreground"):"{}")+",\"fullscreen\":"+(full?"true":"false")+",\"idle\":"+idle.ToString("F2",CultureInfo.InvariantCulture)+"}";
  }
 }
+public static class FrostChatHotkey {
+ [StructLayout(LayoutKind.Sequential)] struct Point { public int x,y; }
+ [StructLayout(LayoutKind.Sequential)] struct Message { public IntPtr hwnd; public uint message; public UIntPtr wParam; public IntPtr lParam; public uint time; public Point point; public uint extra; }
+ [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hwnd,int id,uint modifiers,uint key);
+ [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd,int id);
+ [DllImport("user32.dll")] static extern bool PeekMessage(out Message message,IntPtr hwnd,uint minimum,uint maximum,uint remove);
+ static int serial=0;
+ public static bool Enabled=false;
+ public static void Start() { Enabled=RegisterHotKey(IntPtr.Zero,0x584C,0x4003,0x4C); }
+ public static int Poll() { Message message;while(PeekMessage(out message,IntPtr.Zero,0x0312,0x0312,1)){if(message.wParam.ToUInt64()==0x584C)serial++;}return serial; }
+ public static void Stop() { if(Enabled)UnregisterHotKey(IntPtr.Zero,0x584C);Enabled=false; }
+}
 '@
 [FrostWindows]::Init()
+if($ChatHotkey){[FrostChatHotkey]::Start()}
 $icons=@();$lastIcons=[datetime]::MinValue
 try{Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase}catch{}
 function Read-DesktopIcons {
@@ -85,8 +98,11 @@ while(Get-Process -Id $ParentPid -ErrorAction SilentlyContinue){
   if(((Get-Date)-$lastIcons).TotalSeconds -ge 3){$icons=Read-DesktopIcons;$lastIcons=Get-Date}
   $snapshot=[FrostWindows]::Scan($ParentPid)|ConvertFrom-Json
   $snapshot|Add-Member -NotePropertyName icons -NotePropertyValue @($icons)
+  $snapshot|Add-Member -NotePropertyName chat_hotkey -NotePropertyValue ([FrostChatHotkey]::Poll())
+  $snapshot|Add-Member -NotePropertyName hotkey_available -NotePropertyValue ([FrostChatHotkey]::Enabled)
   [IO.File]::WriteAllText($OutputPath+'.tmp',($snapshot|ConvertTo-Json -Depth 6 -Compress))
   Move-Item -Force ($OutputPath+'.tmp') $OutputPath
  } catch {}
- Start-Sleep -Milliseconds 400
+ Start-Sleep -Milliseconds $(if($snapshot.fullscreen){1000}else{400})
 }
+[FrostChatHotkey]::Stop()

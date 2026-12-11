@@ -1,5 +1,14 @@
 class_name PetView
 extends Node2D
+const AnimController=preload("res://scripts/animation.gd")
+var animation=AnimController.new()
+var body_weight=50.0
+var mesh_cache={}
+var previous_sprite={}
+var current_sprite={}
+var animation_key=""
+var origin=Vector2.ZERO
+var state_clock=0.0
 const Catalog=preload("res://scripts/catalog.gd")
 var frames: Array=[]
 var appearance={"outfit":"","head":"","neck":"","brooch":""}
@@ -15,27 +24,9 @@ var elapsed=0.0
 var dizziness=0.0
 var sheets={}
 var regions={}
-var accessory_sheets={}
+var atlas_metadata={}
+signal bounds_changed
 var body_variant="normal"
-# Positions are in the 216 x 248 pet canvas, before drag rotation.  The outfit
-# sheets use a different pose for each row, so one fixed head point cannot fit.
-const POSE_ANCHORS={
- "front":{"head":Vector2(108,108),"neck":Vector2(108,151),"brooch":Vector2(108,169)},
- "happy":{"head":Vector2(108,108),"neck":Vector2(108,151),"brooch":Vector2(108,169)},
- "sit":{"head":Vector2(108,122),"neck":Vector2(108,161),"brooch":Vector2(108,177)},
- "sleep":{"head":Vector2(128,157),"neck":Vector2(112,181),"brooch":Vector2(105,191)},
- "run":{"head":Vector2(91,108),"neck":Vector2(86,150),"brooch":Vector2(81,166)}
-}
-func accessory_pose(outfit_index: int, running: bool) -> String:
- if running: return "run"
- if outfit_index==3 or pet_state=="sleep": return "sleep"
- if outfit_index==2 or pet_state in ["hover","sit","work","slack","drink","icon_watch","dizzy","winded"]: return "sit"
- if outfit_index==1: return "happy"
- return "front"
-func accessory_anchor(slot: String, kind: String, running: bool) -> Vector2:
- var point: Vector2=POSE_ANCHORS[kind][slot]
- if running and face<0: point.x=216-point.x
- return point
 func atlas(texture: Texture2D,cell: Rect2,key: String) -> AtlasTexture:
  if regions.has(key): return regions[key]
  var image=texture.get_image().get_region(Rect2i(cell))
@@ -51,97 +42,173 @@ func atlas(texture: Texture2D,cell: Rect2,key: String) -> AtlasTexture:
  var result=AtlasTexture.new(); result.atlas=texture; result.region=Rect2(cell.position+bounds.position,bounds.size)
  regions[key]=result; return result
 func outfit_frame(id: String,index: int) -> AtlasTexture:
+ if body_variant=="normal":
+  var full=full_frame(id,index)
+  if full!=null:return full
  var key=id if body_variant=="normal" else id+"_"+body_variant
  var path="res://assets/"+id+".png" if body_variant=="normal" else "res://assets/body_variants/"+key+".png"
  if not ResourceLoader.exists(path): key=id;path="res://assets/"+id+".png"
  if not sheets.has(key): sheets[key]=load(path)
  return atlas(sheets[key],Rect2((index%4)*384,(index/4 as int)*512,384,512),key+str(index))
 func extra_frame(id: String,index: int) -> AtlasTexture:
+ var full=full_frame(id,index+8)
+ if full!=null:return full
  var key=id+"_extra"
  if not sheets.has(key): sheets[key]=load("res://assets/extra_actions/"+key+".png")
  return atlas(sheets[key],Rect2((index%4)*384,(index/4 as int)*512,384,512),key+str(index))
-func accessory(id: String) -> AtlasTexture:
- var entry=Catalog.item(id); var sheet_name=str(entry.get("sheet","accessories"))
- if not accessory_sheets.has(sheet_name): accessory_sheets[sheet_name]=load("res://assets/"+sheet_name+".png")
- var n=int(entry.get("index",0)); var h=1024.0/3.0
- return atlas(accessory_sheets[sheet_name],Rect2((n%4)*384,(n/4 as int)*h,384,h),id)
 func portrait_texture(id: String) -> Texture2D:
  if id=="": return frames[0][0] if not frames.is_empty() else null
  if Catalog.slot(id)=="outfit": return outfit_frame(id,0)
- return accessory(id)
-func _process(dt): elapsed+=dt; queue_redraw()
+ var detail=Catalog.detail(id)
+ return outfit_frame(str(detail.outfit),0) if not detail.is_empty() else null
+func _ready():origin=position
+func _process(dt):
+ elapsed+=dt;state_clock+=dt
+ var key=pet_state+":"+str(appearance.outfit)
+ if key!=animation_key:
+  previous_sprite=current_sprite.duplicate();animation_key=key;state_clock=0
+ animation.advance(key,dt)
+ prepare_sprite()
+ var offset=Vector2.ZERO;var angle=0.0
+ if pet_state in ["work","read","write","computer","think"]:offset.y=sin(elapsed*2)*.6
+ if pet_state=="slack":angle=sin(elapsed*1.3)*.025
+ elif pet_state=="caught":angle=sin(minf(state_clock,1)*PI*2)*.035
+ elif pet_state in ["rope","jumping","aerobic"]:angle=sin(elapsed*5)*.035
+ elif pet_state=="roll":angle=sin(state_clock*2)*.14
+ var pivot=Vector2(108,160);var fit=1.0
+ if dragging:angle=tilt
+ for sprite in [current_sprite,previous_sprite if animation.blend<1 else {}]:
+  if sprite.is_empty():continue
+  var bounds: Rect2=sprite.rect
+  for point in [bounds.position,Vector2(bounds.end.x,bounds.position.y),bounds.end,Vector2(bounds.position.x,bounds.end.y)]:
+   var relative=(point-pivot).rotated(angle)
+   if absf(relative.x)>0:fit=minf(fit,102/absf(relative.x))
+   if relative.y>0:fit=minf(fit,86/relative.y)
+   elif relative.y<0:fit=minf(fit,154/-relative.y)
+ fit=clampf(fit,.75,1)
+ position=origin+pivot-pivot.rotated(angle)*fit+offset;rotation=angle;scale=Vector2.ONE*fit
+ bounds_changed.emit()
+ queue_redraw()
+func full_frame(id: String,index: int) -> AtlasTexture:
+ var path="res://assets/life_actions/"+("default" if id=="" else id)+"_full.png"
+ if not ResourceLoader.exists(path):return null
+ var key="full:"+id
+ if not sheets.has(key):sheets[key]=load(path)
+ var texture=sheets[key];var cell=texture.get_size()/Vector2(7,4)
+ return prepared_frame(texture,path,index,7,cell,key)
+func prepared_frame(texture: Texture2D,path: String,index: int,columns: int,cell: Vector2,key: String) -> AtlasTexture:
+ var cache_key=key+":"+str(index)
+ if regions.has(cache_key):return regions[cache_key]
+ if not atlas_metadata.has(path):
+  var manifest=path.get_basename()+".qc.json"
+  var parsed=JSON.parse_string(FileAccess.get_file_as_string(manifest)) if FileAccess.file_exists(manifest) else null
+  atlas_metadata[path]=parsed if parsed is Dictionary else {}
+ var metadata: Dictionary=atlas_metadata[path]
+ var cells=metadata.get("cells",[])
+ if index>=0 and index<cells.size():
+  var b=cells[index].get("packed_bounds",[])
+  if b.size()==4:
+   var cell_origin=Vector2(index%columns,int(index/columns))*cell
+   var bounds=Rect2(Vector2(float(b[0]),float(b[1]))-cell_origin,Vector2(float(b[2]),float(b[3]))).grow(3).intersection(Rect2(Vector2.ZERO,cell))
+   var result=AtlasTexture.new();result.atlas=texture;result.region=Rect2(cell_origin+bounds.position,bounds.size)
+   regions[cache_key]=result;return result
+ return atlas(texture,Rect2(Vector2(index%columns,int(index/columns))*cell,cell),cache_key)
+func full_envelope(id: String) -> Vector2:
+ var path="res://assets/life_actions/"+("default" if id=="" else id)+"_full.png"
+ var extent=Vector2.ZERO
+ for item in atlas_metadata.get(path,{}).get("cells",[]):
+  var b=item.get("packed_bounds",[])
+  if b.size()==4:extent=extent.max(Vector2(float(b[2])+6,float(b[3])+6))
+ return extent
+func life_frame(id: String,index: int) -> AtlasTexture:
+ var full=full_frame(id,index+16)
+ if full!=null:return full
+ var path="res://assets/life_actions/"+("default" if id=="" else id)+"_daily.png"
+ if not ResourceLoader.exists(path):return null
+ var key="daily:"+id
+ if not sheets.has(key):sheets[key]=load(path)
+ var texture=sheets[key];var cell=texture.get_size()/Vector2(4,3)
+ return prepared_frame(texture,path,index,4,cell,key)
+func prepare_sprite():
+ if frames.is_empty():return
+ var id=str(appearance.get("outfit",""));var running=pet_state in ["walk","jog","sprint","hurdle","circuit","float","follow","drag","flee","shelter"]
+ var texture: Texture2D
+ var reference: Texture2D
+ var previous_variant=body_variant;body_variant="normal"
+ var daily={"read":0,"work":1,"write":1,"computer":2,"wash":3,"drink":4,"yawn":5,"wake":6,"lie":7,"rope":8,"aerobic":9,"roll":10,"sleepy":11,"slack":0,"caught":6,"think":0,"talk":0}
+ if daily.has(pet_state):texture=life_frame(id,int(daily[pet_state]))
+ if id!="" and not Catalog.item(id).is_empty():
+  var index=4+(pose.y%4) if running else 3 if pet_state in ["sleep","sleepy"] else 2 if pet_state in ["hover","sit","work","read","write","computer","slack","drink","lie","icon_watch","dizzy","winded"] else 1 if pet_state in ["pet","soothe","feed","greet","ear","play","paw","caught"] or emotion=="joy" else 0
+  var extra=-1
+  if not running:
+   if pet_state=="sulk" or (pet_state=="idle" and emotion=="anger"):extra=1
+   elif pet_state=="sad_rest" or (pet_state=="idle" and emotion=="sadness"):extra=0
+   elif pet_state in ["pet","soothe"]:extra=2
+   elif pet_state=="feed":extra=3
+   elif pet_state=="stretch":extra=4
+   elif pet_state in ["groom","wash"]:extra=5
+   elif pet_state in ["ear","look","icon_watch","think","talk"]:extra=6
+   elif pet_state=="tail":extra=7
+  if texture==null:texture=extra_frame(id,extra) if extra>=0 else outfit_frame(id,index)
+  reference=outfit_frame(id,0)
+ else:
+  if texture==null:texture=full_frame("",int(pose.y)) if pose.x==0 else null
+  if texture==null:texture=frames[pose.x][pose.y]
+  reference=full_frame("",0)
+  if reference==null:reference=frames[0][0]
+ body_variant=previous_variant
+ var envelope=full_envelope(id).max(reference.get_size()).max(texture.get_size())
+ var factor=minf(200.0/envelope.y,190.0/envelope.x)
+ var size=texture.get_size()*factor
+ var bob=sin(elapsed*2)*1.1 if pet_state in ["sleep","hover","icon_watch","lie"] else sin(elapsed*4)*1.5 if pet_state=="drink" else 0.0
+ current_sprite={"texture":texture,"rect":Rect2(Vector2(108-size.x/2,248-size.y+bob),size),"flip":running and face<0}
+
+func warp_point(point: Vector2) -> Vector2:
+ var strength=clampf((body_weight-50)/30,-1,1)
+ if point.y<=140 or point.y>=225:return point
+ var vertical=sin((point.y-140)/85*PI)
+ var horizontal=maxf(0,1-absf(point.x-108)/65)
+ point.x+=(point.x-108)*strength*.22*vertical*horizontal
+ return point
+func draw_sprite(sprite: Dictionary,alpha=1.0):
+ if sprite.is_empty() or alpha<=0:return
+ var texture=sprite.texture;var rect: Rect2=sprite.rect;rect.position.y=snappedf(rect.position.y,.5);var flipped=bool(sprite.flip)
+ var shift=Vector2.ZERO
+ draw_set_transform(Vector2(216,0) if flipped else Vector2.ZERO,0,Vector2(-1,1) if flipped else Vector2.ONE)
+ var source=texture.atlas if texture is AtlasTexture else texture
+ var region=texture.region if texture is AtlasTexture else Rect2(Vector2.ZERO,texture.get_size())
+ var key=str(texture.get_instance_id())+":"+str(rect)+":"+str(snappedf(body_weight,.2))+":"+str(shift)
+ if not mesh_cache.has(key):
+  if mesh_cache.size()>128:mesh_cache.clear()
+  var vertices=PackedVector2Array();var uv=PackedVector2Array();var indices=PackedInt32Array()
+  for y in range(9):
+   for x in range(9):
+    var fraction=Vector2(x/8.0,y/8.0);vertices.append(warp_point(rect.position+rect.size*fraction)+shift);uv.append((region.position+region.size*fraction)/source.get_size())
+  for y in range(8):
+   for x in range(8):
+    var i=y*9+x;indices.append_array(PackedInt32Array([i,i+1,i+9,i+1,i+10,i+9]))
+  var arrays=[];arrays.resize(Mesh.ARRAY_MAX);arrays[Mesh.ARRAY_VERTEX]=vertices;arrays[Mesh.ARRAY_TEX_UV]=uv;arrays[Mesh.ARRAY_INDEX]=indices
+  var mesh=ArrayMesh.new();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},Mesh.ARRAY_FLAG_USE_2D_VERTICES);mesh_cache[key]=mesh
+ draw_mesh(mesh_cache[key],source,Transform2D.IDENTITY,Color(1,1,1,alpha))
+ draw_set_transform(Vector2.ZERO)
 func _draw():
  if frames.is_empty(): return
  if pet_state in ["float","hover","icon_watch","follow"]:
   var cloud=PackedVector2Array([Vector2(65,245),Vector2(87,236),Vector2(132,236),Vector2(153,245),Vector2(132,251),Vector2(87,251)])
   draw_colored_polygon(cloud,Color(.45,.82,1,.32)); draw_polyline(cloud,Color(.7,.94,1,.75),1)
- var bob=sin(elapsed*2)*1.1 if pet_state in ["sleep","hover","icon_watch"] else 0.0
- if dragging: draw_set_transform(Vector2(108,100),tilt,Vector2.ONE)
- var shift=Vector2(-108,-100) if dragging else Vector2.ZERO
+ prepare_sprite()
  var id=str(appearance.get("outfit",""))
- var running=pet_state in ["walk","jog","sprint","float","follow","drag","flee","shelter"]
- var outfit_index=0
- if id!="" and not Catalog.item(id).is_empty():
-  var index=0
-  var extra_index=-1
-  if running: index=4+(pose.y%4)
-  elif pet_state=="sleep": index=3
-  elif pet_state in ["hover","sit","work","slack","drink","icon_watch","dizzy","winded"]: index=2
-  elif pet_state in ["pet","soothe","feed","greet","ear","play","paw"] or emotion=="joy": index=1
-  if not running:
-   if pet_state=="sulk" or (pet_state=="idle" and emotion=="anger"): extra_index=1
-   elif pet_state=="sad_rest" or (pet_state=="idle" and emotion=="sadness"): extra_index=0
-   elif pet_state in ["pet","soothe"]: extra_index=2
-   elif pet_state=="feed": extra_index=3
-   elif pet_state=="stretch": extra_index=4
-   elif pet_state=="groom": extra_index=5
-   elif pet_state in ["ear","look","icon_watch"]: extra_index=6
-   elif pet_state=="tail": extra_index=7
-  outfit_index=index
-  var texture=extra_frame(id,extra_index) if extra_index>=0 and ResourceLoader.exists("res://assets/extra_actions/"+id+"_extra.png") else outfit_frame(id,index)
-  var reference=outfit_frame(id,0)
-  var factor=minf(200.0/reference.get_height(),190.0/maxf(reference.get_width(),texture.get_width()))
-  var size=texture.get_size()*factor; var rect=Rect2(Vector2(108-size.x/2,248-size.y+bob)+shift,size)
-  if running and face<0:
-   draw_set_transform(Vector2(108,100 if dragging else 0),tilt if dragging else 0,Vector2(-1,1))
-   draw_texture_rect(texture,Rect2(Vector2(-size.x/2,248-size.y-(100 if dragging else 0)+bob),size),false)
-   draw_set_transform(Vector2(108,100) if dragging else Vector2.ZERO,tilt if dragging else 0,Vector2.ONE)
-  else: draw_texture_rect(texture,rect,false)
- else:
-  var squash=sin(clampf(landing/.2,0,1)*PI)*.06
-  draw_texture_rect(frames[pose.x][pose.y],Rect2(Vector2(10-squash*80,40+bob+squash*208)+shift,Vector2(192+squash*160,208-bob-squash*208)),false)
- var pose_kind=accessory_pose(outfit_index,running)
- if id=="" and pose.x==4 and pose.y==0: pose_kind="sit"
- # Wearables stay attached to the moving head and body in every state.
- for slot in ["head","neck","brooch"]:
-  var wear=str(appearance.get(slot,""))
-  if wear=="" or Catalog.item(wear).is_empty(): continue
-  var tex=accessory(wear); var width=32.0; var anchor=accessory_anchor(slot,pose_kind,running)
-  var fit=str(Catalog.item(wear).get("fit",""))
-  if slot=="neck": width=56
-  elif slot=="brooch": width=23
-  elif wear in ["ice_crown","leaf_crown"] or fit=="crown": width=62; anchor.y-=31
-  elif wear=="blue_beret" or fit=="hat": width=68; anchor.y-=30
-  elif fit=="earmuffs": width=75; anchor.y-=19
-  else:
-   anchor.x+=(23 if face>0 or not running else -23)
-   anchor.y-=18
-  if running and slot=="head": width*=.85
-  if pose_kind=="sleep" and slot=="head": width*=.8
-  var size=Vector2(width,width*tex.get_height()/maxf(1,tex.get_width()))
-  if slot=="neck":
-   if size.y>54: size*=54/size.y
-   draw_texture_rect(tex,Rect2(anchor-Vector2(size.x/2,8)+shift,size),false)
-  else: draw_texture_rect(tex,Rect2(anchor-size*.5+shift,size),false)
- draw_set_transform(Vector2.ZERO)
+ var blend=smoothstep(0,1,animation.blend)
+ if blend<1 and not dragging:draw_sprite(previous_sprite,1-blend)
+ draw_sprite(current_sprite,blend if not previous_sprite.is_empty() and not dragging else 1.0)
  if pet_state=="dizzy" or dizziness>=35:
   for i in range(3):
    var a=elapsed*2+i*TAU/3;draw_circle(Vector2(110,62)+Vector2(cos(a)*27,sin(a)*7),2.3,Color("d5e7ff"))
- if pet_state=="drink":
+ if pet_state=="drink" and life_frame(id,4)==null:
   draw_style_box(bowl_style(),Rect2(140,225,48,18))
   draw_line(Vector2(144,229),Vector2(184,229),Color("93deff"),3)
   draw_circle(Vector2(152,217+sin(elapsed*7)*3),2,Color("93deff"))
- if pet_state in ["work","slack"]:
+ if pet_state in ["work","write","slack"] and life_frame(id,1)==null:
   draw_colored_polygon(PackedVector2Array([Vector2(143,213),Vector2(174,210),Vector2(191,220),Vector2(162,226)]),Color("c7e9ee"))
   draw_line(Vector2(163,215),Vector2(168+sin(elapsed*4)*3,200),Color("88b9d4"),2)
  if pet_state=="winded":
@@ -158,3 +225,21 @@ func _draw():
 
 func bowl_style() -> StyleBoxFlat:
  var result=StyleBoxFlat.new();result.bg_color=Color("3e819c");result.set_corner_radius_all(7);return result
+
+func visible_polygon() -> PackedVector2Array:
+ var points=PackedVector2Array()
+ for sprite in [current_sprite,previous_sprite if animation.blend<1 else {}]:
+  if sprite.is_empty():continue
+  var bounds: Rect2=sprite.rect.grow(4)
+  for point in [bounds.position,Vector2(bounds.end.x,bounds.position.y),bounds.end,Vector2(bounds.position.x,bounds.end.y)]:
+   if bool(sprite.get("flip",false)):point.x=216-point.x
+   points.append(get_transform()*point)
+ var effects=[]
+ if pet_state=="sleep":effects.append(Rect2(150,48,30,30))
+ if pet_state=="dizzy" or dizziness>=35:effects.append(Rect2(76,48,68,28))
+ if sparkle>0 or emotion=="joy":effects.append(Rect2(31,68,154,144))
+ if pet_state in ["float","hover","icon_watch","follow"]:effects.append(Rect2(62,232,94,20))
+ for bounds in effects:
+  for point in [bounds.position,Vector2(bounds.end.x,bounds.position.y),bounds.end,Vector2(bounds.position.x,bounds.end.y)]:points.append(get_transform()*point)
+ if points.is_empty():return PackedVector2Array([Vector2(0,0),Vector2(216,0),Vector2(216,252),Vector2(0,252)])
+ return Geometry2D.convex_hull(points)

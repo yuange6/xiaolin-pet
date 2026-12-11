@@ -69,7 +69,8 @@ func run():
  app.apply_chat_action("jog");check(app.pet.state=="stretch" and app.exercise_pending,"运动先准备拉伸")
  app.bubble.cancel();app.bubble.dismiss();check(not app.bubble.visible and not app.bubble.busy,"气泡关闭取消请求")
  app.memories();app.settings();app.diary_page();await get_tree().process_frame
- check(app.mode=="home","记忆、日记及设置面板可用")
+ check(app.mode=="desktop" and app.view.visible and app.interactions.panel.page=="diary","记忆、日记及设置围绕桌宠本体展开")
+ check(save.sanitize({"version":5,"life":{"mode":"work"}}).life.mode=="quiet","旧工作模式迁移为安静陪伴")
  var forgotten_id=Memory.remember(save.data.memories,"这条记忆应被删除")
  var old_snapshot=save.data.duplicate(true)
  check(save.forget_memory(forgotten_id),"删除记录可靠保存")

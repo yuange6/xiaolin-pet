@@ -1,4 +1,8 @@
 extends Node
+const Dialogue=preload("res://scripts/dialogue.gd")
+const Backup=preload("res://scripts/backup.gd")
+const Growth=preload("res://scripts/growth.gd")
+const Events=preload("res://scripts/events.gd")
 const Memory=preload("res://scripts/memory.gd")
 const Life=preload("res://scripts/life.gd")
 const Catalog=preload("res://scripts/catalog.gd")
@@ -10,7 +14,7 @@ var notice=""
 var timer=0.0
 var rng=RandomNumberGenerator.new()
 func fresh() -> Dictionary:
- return {"version":5,"props":{},"memories":[],"life_schema":1,"life":Life.fresh(),"gold":80,"food":8,"bond":0,"mood":85.0,"hunger":85.0,"energy":90.0,"personality":[0,0,0],"quiet":false,"last":Time.get_unix_time_from_system(),"playtime":0.0,"collections":{},"pet_diary":[],"owned":[],"wear":{"outfit":"","head":"","neck":"","brooch":""},"emotion":Emotion.fresh(),"pet":{"roam":true,"office":true,"edges":true,"whole_screen":true,"icons":true,"scale":1.0,"position":[],"sleep":false,"discoveries":0,"last_discovery":0.0,"snack_day":"","last_pet":0.0,"last_touch":0.0,"focus_end":0.0,"favorite_spot":[],"snack_choice":0,"tastes":[0,0,0],"interactions":0,"first_day":Time.get_date_string_from_system(),"last_day":"","days":0,"dizziness":0.0,"fatigue":0.0,"body_weight":50.0,"last_outfit_change":0.0,"outfit_recent":[],"new_outfit":""},"legacy":{}}
+ return {"version":5,"events":[],"growth":Growth.fresh(),"short_term":[],"chat_settings":{"global_hotkey":true,"auto_hide":90.0,"proactive_cooldown":900.0,"explore_interval":120.0,"exercise_interval":600.0,"quiet_start":23,"quiet_end":8},"props":{},"memories":[],"life_schema":1,"life":Life.fresh(),"gold":80,"food":8,"bond":0,"mood":85.0,"hunger":85.0,"energy":90.0,"personality":[0,0,0],"quiet":false,"last":Time.get_unix_time_from_system(),"playtime":0.0,"collections":{},"pet_diary":[],"owned":[],"wear":{"outfit":"","head":"","neck":"","brooch":""},"emotion":Emotion.fresh(),"pet":{"roam":true,"office":true,"edges":true,"whole_screen":true,"icons":true,"scale":1.0,"position":[],"sleep":false,"discoveries":0,"last_discovery":0.0,"snack_day":"","last_pet":0.0,"last_touch":0.0,"focus_end":0.0,"favorite_spot":[],"snack_choice":0,"tastes":[0,0,0],"interactions":0,"first_day":Time.get_date_string_from_system(),"last_day":"","days":0,"dizziness":0.0,"fatigue":0.0,"body_weight":50.0,"last_outfit_change":0.0,"outfit_recent":[],"new_outfit":""},"legacy":{}}
 func _ready():
  rng.randomize(); data=fresh()
  if FileAccess.file_exists("user://memory-deleted.json"):
@@ -51,11 +55,26 @@ func sanitize(old: Dictionary) -> Dictionary:
  var props={}
  for key in d.props:
   var point=d.props[key]
-  if key not in ["bed","sofa","water","food","desk","book","computer","scale","mat","treadmill"] or not point is Array or point.size()!=2:continue
+  if key not in ["nest","bed","sofa","water","food","desk","book","computer","scale","mat","treadmill"] or not point is Array or point.size()!=2:continue
   if not (point[0] is int or point[0] is float) or not (point[1] is int or point[1] is float):continue
   if is_finite(float(point[0])) and is_finite(float(point[1])):props[key]=[clampf(float(point[0]),-100000,100000),clampf(float(point[1]),-100000,100000)]
  d.props=props
- d.memories=Memory.clean(d.memories).filter(func(entry):return entry.id not in deleted_memory_ids)
+ d.events=Events.clean(d.events).filter(func(entry):return entry.id not in deleted_memory_ids and "key:daily:"+str(entry.day) not in deleted_memory_ids)
+ d.growth=Growth.clean(d.growth)
+ Growth.filter_deleted(d.growth,deleted_memory_ids)
+ for deleted in deleted_memory_ids:
+  if str(deleted).begins_with("key:habit:"):
+   var parts=str(deleted).split(":")
+   if parts.size()>=4:
+    var bucket={"food":"food_counts","toy":"toy_counts","rest":"rest_places"}.get(parts[2],"")
+    if bucket!="":d.growth[bucket].erase(":".join(parts.slice(3)))
+ d.memories=Memory.filter_deleted(Memory.clean(d.memories),deleted_memory_ids)
+ d.short_term=d.short_term.filter(func(entry):return entry is Dictionary and entry.get("role") in ["user","assistant"] and entry.get("content") is String and str(entry.content).length()<=4000).slice(-12)
+ var chat_defaults=fresh().chat_settings
+ for key in chat_defaults:
+  if key=="global_hotkey":chat_defaults[key]=bool(d.chat_settings.get(key,true));continue
+  chat_defaults[key]=clampf(numeric(d.chat_settings.get(key),chat_defaults[key]),0,23 if key in ["quiet_start","quiet_end"] else 86400)
+ d.chat_settings=chat_defaults
  d.life=Life.clean(d.life)
  # Existing body weight becomes the baseline of the new energy ledger.
  if not old.has("life"): d.life.energy_balance=(float(p.body_weight)-50)/float(Life.settings().weight_per_energy)
@@ -78,6 +97,17 @@ func sanitize(old: Dictionary) -> Dictionary:
  for k in wear:
   var id=str(d.wear.get(k,""))
   if id in owned and Catalog.slot(id)==k: wear[k]=id
+ var removed=[]
+ for id in old.get("owned",[]):
+  if id is String and Catalog.item(id).is_empty():removed.append(id)
+ if not removed.is_empty():d.legacy.removed_accessories=removed.slice(-100)
+ var old_wear=old.get("wear",{})
+ if old_wear is Dictionary:
+  var retired={}
+  for key in ["head","neck","brooch"]:
+   if str(old_wear.get(key,""))!="":retired[key]=old_wear[key]
+  if not retired.is_empty():d.legacy.retired_wear=retired
+ wear.head="";wear.neck="";wear.brooch=""
  d.wear=wear; d.emotion=Emotion.clean(d.emotion)
  var collections={}
  for key in d.collections:
@@ -112,6 +142,7 @@ func restock():
 func pet_care(kind: String) -> Dictionary:
  var now=Time.get_unix_time_from_system()
  var is_feed=kind=="feed"
+ var local_line=Dialogue.touch(kind,data)
  if is_feed:
   if data.hunger>95: return {"ok":false,"text":"吃饱啦，点心留着下次。"}
   if data.food<1: return {"ok":false,"text":"先歇一歇，明天还有点心。"}
@@ -121,16 +152,17 @@ func pet_care(kind: String) -> Dictionary:
  else:
   # Every touch animates; bonding and mood gains are rate-limited.
   if now-float(data.pet.last_touch)<5:
-   return {"ok":true,"reward":false,"text":Emotion.response(kind,data.emotion)}
+   return {"ok":true,"reward":false,"text":local_line if local_line!="" else Emotion.response(kind,data.emotion)}
   data.pet.last_touch=now
   if kind=="play" and data.energy<8: return {"ok":false,"text":"玩累了，先休息一下。"}
   if kind in ["play","double","paw"]: data.energy=maxf(0,data.energy-1); data.personality[2]+=1
   else: data.personality[1]+=1
   Emotion.react(data.emotion,kind)
+ record_event("food" if is_feed else "touch",{"food":["biscuit","fruit","milk"][int(data.pet.snack_choice)],"name":Life.settings().foods[["biscuit","fruit","milk"][int(data.pet.snack_choice)]].name,"action":kind})
  Life.touch(data,kind)
  data.bond+=1; data.pet.interactions+=1; data.mood=clampf(data.emotion.comfort*.5+data.emotion.joy*.5+40-data.emotion.anger*.3,0,100)
  if is_feed or int(data.pet.interactions)%5==1: diary("吃到了点心" if is_feed else "和你轻轻互动，安心地蹭了蹭")
- write_save(); return {"ok":true,"reward":true,"text":Emotion.response(kind,data.emotion)}
+ write_save(); return {"ok":true,"reward":true,"text":local_line if local_line!="" else Emotion.response(kind,data.emotion)}
 func rough():
  Emotion.react(data.emotion,"rough"); write_save()
 func pet_discovery(roll: float=-1) -> Dictionary:
@@ -140,7 +172,7 @@ func pet_discovery(roll: float=-1) -> Dictionary:
  if roll<0: roll=rng.randf()
  var pool: Array=[]
  if roll<.25: pool=Catalog.OUTFITS.duplicate()
- elif roll<.9: pool=Catalog.ACCESSORIES.duplicate()
+
  var result={"ok":true,"cosmetic":false,"id":"","text":""}
  if not pool.is_empty():
   var unseen=pool.filter(func(item): return item.id not in data.owned)
@@ -204,19 +236,98 @@ func maybe_change_outfit(now: float,month: int,hour: int) -> Dictionary:
  return {"changed":true,"id":chosen,"name":Catalog.name_of(chosen)}
 
 func forget_memory(id: String) -> bool:
- var ids=deleted_memory_ids.duplicate()
- if id not in ids:ids.append(id)
+ var ids=deleted_memory_ids.duplicate();var cascade=Memory.deletion_set(data.memories,id);var removed_content=[]
+ for memory in data.memories:
+  if memory.id not in cascade:continue
+  removed_content.append(memory.content)
+  var key=str(memory.get("logical_key",""))
+  if memory.get("derived",false) and key!="":ids.append("key:"+key)
+  if key.begins_with("daily:"):
+   if not Events.erase_archive(key.substr(6)):return false
+  if key.begins_with("habit:"):
+   var parts=key.split(":");var bucket={"food":"food_counts","toy":"toy_counts","rest":"rest_places"}.get(parts[1],"")
+   if bucket!="":data.growth[bucket].erase(":".join(parts.slice(2)))
+  if memory.type=="autobiography":
+   for source_id in memory.get("evidence_ids",[]):
+    if source_id not in cascade:cascade.append(source_id)
+ for removed_id in cascade:
+  if removed_id not in ids:ids.append(removed_id)
  var file=FileAccess.open("user://memory-deleted.json.tmp",FileAccess.WRITE)
  if not file:return false
  file.store_string(JSON.stringify(ids.slice(-10000)));file.flush();file.close()
  if DirAccess.rename_absolute("user://memory-deleted.json.tmp","user://memory-deleted.json")!=OK:return false
- deleted_memory_ids=ids.slice(-10000);Memory.forget(data.memories,id)
+ deleted_memory_ids=ids.slice(-10000);data.memories=Memory.filter_deleted(data.memories,deleted_memory_ids)
+ Growth.filter_deleted(data.growth,deleted_memory_ids)
+ data.events=data.events.filter(func(entry):return entry.id not in deleted_memory_ids)
+ data.pet_diary=data.pet_diary.filter(func(entry):
+  for content in removed_content:
+   if str(entry).contains(content):return false
+  return true
+ )
+ data.short_term=[]
  return write_save()
 
 func roll_day():
  var today=Time.get_date_string_from_system()
  if data.life.day!="" and data.life.day!=today:
-  var summary=Life.day_summary(data.life.day,data.life.daily)
-  if not data.life.daily.is_empty():diary(summary);Memory.remember(data.memories,summary,"autobiography","local_activity_clock")
+  var day=str(data.life.day)
+  var evidence=events_for_day(day)
+  var summary=Events.summary(evidence,day)
+  if not evidence.is_empty() and "key:daily:"+day not in deleted_memory_ids:diary(summary)
+  var state=data.duplicate(false);state.events=evidence
+  Growth.reflect(state,day,deleted_memory_ids)
   data.life.daily={}
  data.life.day=today
+func record_event(kind: String,payload: Dictionary) -> String:
+ var id=Events.record(data,kind,payload)
+ if id!="" and not data.events.is_empty():
+  if not Events.append_archive(data.events[-1]):notice="活动记录写入失败，请检查磁盘空间"
+  for milestone in Growth.milestones(data,data.events[-1],deleted_memory_ids):diary(milestone)
+ return id
+func reflect_now():
+ var day=Time.get_date_string_from_system();var state=data.duplicate(false);state.events=events_for_day(day)
+ return Growth.reflect(state,day,deleted_memory_ids)
+func events_for_day(day: String) -> Array:
+ var entries=Events.read_archive(day,deleted_memory_ids);var known={}
+ for entry in entries:known[entry.id]=true
+ for entry in Events.on_day(data.events,day):
+  if not known.has(entry.id) and entry.id not in deleted_memory_ids:entries.append(entry)
+ return entries
+
+func export_backup(path: String) -> bool:
+ return Backup.write(path,data,deleted_memory_ids)
+func import_backup(path: String) -> bool:
+ var restored=Backup.read(path)
+ if restored.is_empty():return false
+ var next_deleted=deleted_memory_ids.duplicate()
+ for id in restored.deleted:
+  if id not in next_deleted:next_deleted.append(id)
+ var previous_deleted=deleted_memory_ids;deleted_memory_ids=next_deleted
+ var next_state=sanitize(restored.state);deleted_memory_ids=previous_deleted
+ var stage="user://events-import-"+str(Time.get_ticks_usec())
+ if DirAccess.make_dir_recursive_absolute(stage)!=OK:return false
+ for name in restored.archives:
+  if "key:daily:"+name.get_basename() in next_deleted:continue
+  var file=FileAccess.open(stage+"/"+name,FileAccess.WRITE)
+  if not file:return false
+  file.store_buffer(restored.archives[name]);file.close()
+ var old_dir="user://events-before-import-"+str(Time.get_ticks_usec())
+ var had_events=DirAccess.dir_exists_absolute("user://events")
+ if had_events and DirAccess.rename_absolute("user://events",old_dir)!=OK:return false
+ if DirAccess.rename_absolute(stage,"user://events")!=OK:
+  if had_events:DirAccess.rename_absolute(old_dir,"user://events")
+  return false
+ var old_state=data;data=next_state;deleted_memory_ids=next_deleted
+ var marker=FileAccess.open("user://memory-deleted.json.tmp",FileAccess.WRITE)
+ if marker:marker.store_string(JSON.stringify(next_deleted));marker.close()
+ if not marker or DirAccess.rename_absolute("user://memory-deleted.json.tmp","user://memory-deleted.json")!=OK or not write_save():
+  data=old_state;deleted_memory_ids=previous_deleted
+  DirAccess.rename_absolute("user://events",stage)
+  if had_events:DirAccess.rename_absolute(old_dir,"user://events")
+  var rollback=FileAccess.open("user://memory-deleted.json",FileAccess.WRITE)
+  if rollback:rollback.store_string(JSON.stringify(previous_deleted));rollback.close()
+  return false
+ if had_events:
+  for name in DirAccess.get_files_at(old_dir):DirAccess.remove_absolute(old_dir+"/"+name)
+  DirAccess.remove_absolute(old_dir)
+ return true

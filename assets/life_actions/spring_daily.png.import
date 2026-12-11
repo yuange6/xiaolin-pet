@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://yhypg705hlww"
-path="res://.godot/imported/season_accessories.png-f7a5168af48b74287df5faaf2d790efa.ctex"
+uid="uid://dl0mqrixn8ayj"
+path="res://.godot/imported/spring_daily.png-f8f4818cc37d1dd9d8721794ed394f2b.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/season_accessories.png"
-dest_files=["res://.godot/imported/season_accessories.png-f7a5168af48b74287df5faaf2d790efa.ctex"]
+source_file="res://assets/life_actions/spring_daily.png"
+dest_files=["res://.godot/imported/spring_daily.png-f8f4818cc37d1dd9d8721794ed394f2b.ctex"]
 
 [params]
 
