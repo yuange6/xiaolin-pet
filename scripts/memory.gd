@@ -1,5 +1,13 @@
 class_name PetMemory
 extends RefCounted
+const TERMS={"接球":["打球","扔球","球赛"],"读书":["看书","阅读"],"运动":["跑步","慢跑","跳绳","锻炼"],"衣服":["穿搭","换装","裙子","服装"],"茶":["喝什么茶","茶饮","乌龙","茉莉茶","红茶","绿茶"],"名字":["称呼","叫什么","怎么叫"]}
+static func terms(text: String) -> Dictionary:
+ var result={}
+ for token in TERMS:
+  if text.contains(token):result[token]=true
+  for synonym in TERMS[token]:
+   if text.contains(synonym):result[token]=true;break
+ return result
 const TYPES=["fact","episode","relationship","autobiography","procedure","reflection"]
 static func clean(raw: Array) -> Array:
  var result: Array=[];var ids={}
@@ -48,21 +56,28 @@ static func remember(entries: Array,text: String,kind="fact",source="user",confi
   entries.remove_at(victim)
  return id
 static func retrieve(entries: Array,query: String,limit=5) -> Array:
- var scored=[];var text=query.to_lower();var now=Time.get_unix_time_from_system()
+ var scored=[];var text=query.strip_edges().to_lower().left(160);var concepts=terms(text);var now=Time.get_unix_time_from_system()
  for entry in entries:
   if entry.get("sensitive",false) or not entry.get("confirmed",false) or entry.get("status","active")!="active": continue
   var hay=str(entry.content).to_lower()+" "+" ".join(entry.get("tags",[]))
+  if str(entry.get("logical_key","")).begins_with("habit:rest:"):continue
   var hits=0
+  if text.length()==1 and not "的我你吗啊？?".contains(text) and hay.contains(text):hits=2
+  if not concepts.is_empty():
+   var tags=terms(hay.left(512))
+   for concept in concepts:
+    if tags.has(concept):hits+=2
   var matched={}
   if text.contains("颜色") and fact_key(entry.content)=="user:我最喜欢的颜色是":hits+=4
   if text.contains("名字") and fact_key(entry.content)=="user:name":hits+=4
   for i in range(maxi(0,text.length()-1)):
    var token=text.substr(i,2)
-   if token.strip_edges().length()==2 and not matched.has(token) and hay.contains(token):
+   if token not in ["什么","的是","我想","我们","你还","还记","记得","的吗","一下"] and token.strip_edges().length()==2 and not matched.has(token) and hay.contains(token):
     matched[token]=true;hits+=1
   if hits==0: continue
   var age=maxf(0,now-float(entry.get("updated",0)))/86400.0
   var relevance=hits*10*clampf(float(entry.get("confidence",1)),.1,1)+6.0/(1+age/30.0)
+  relevance+=minf(2.0,log(1+float(entry.get("uses",0))))/(1+age/90)
   scored.append({"entry":entry,"score":relevance+float(entry.importance)*.05+(10 if entry.get("pinned",false) else 0)})
  scored.sort_custom(func(a,b):return a.score>b.score)
  var result=[];var budget=0

@@ -1,5 +1,5 @@
-param([string]$OutputPath,[int]$ParentPid,[switch]$ChatHotkey)
-# Local geometry, desktop-icon bounds/names and idle time only. No file edits, contents, keyboard hooks or network.
+param([string]$OutputPath,[int]$ParentPid,[switch]$ChatHotkey,[switch]$DesktopIcons)
+# Local geometry, opt-in desktop-icon bounds and idle time only. No file edits, contents, keyboard hooks or network.
 $ErrorActionPreference='Stop'
 Add-Type @'
 using System;
@@ -78,7 +78,7 @@ public static class FrostChatHotkey {
 [FrostWindows]::Init()
 if($ChatHotkey){[FrostChatHotkey]::Start()}
 $icons=@();$lastIcons=[datetime]::MinValue
-try{Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase}catch{}
+if($DesktopIcons){try{Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase}catch{}}
 function Read-DesktopIcons {
  $result=@()
  try {
@@ -91,16 +91,15 @@ function Read-DesktopIcons {
    if($result.Count -ge 120){break}
    $r=$item.Current.BoundingRectangle
    if($r.IsEmpty -or $r.Width -le 0 -or $r.Height -le 0){continue}
-   $name=$item.Current.Name
-   if($name.Length -gt 24){$name=$name.Substring(0,24)}
-   $result+=@{id=('icon:'+ $item.Current.AutomationId+':'+[int]$r.X+':'+[int]$r.Y);x=[int]$r.X;y=[int]$r.Y;w=[int]$r.Width;h=[int]$r.Height;name=$name}
+   $name="Desktop"
+   $result+=@{id=('icon:'+ $result.Count+':'+[int]$r.X+':'+[int]$r.Y);x=[int]$r.X;y=[int]$r.Y;w=[int]$r.Width;h=[int]$r.Height;name=$name}
   }
  }catch{}
  return ,$result
 }
 while(Get-Process -Id $ParentPid -ErrorAction SilentlyContinue){
  try {
-  if(((Get-Date)-$lastIcons).TotalSeconds -ge 3){$icons=Read-DesktopIcons;$lastIcons=Get-Date}
+  if($DesktopIcons -and ((Get-Date)-$lastIcons).TotalSeconds -ge 3){$icons=Read-DesktopIcons;$lastIcons=Get-Date}
   $snapshot=[FrostWindows]::Scan($ParentPid)|ConvertFrom-Json
   $snapshot|Add-Member -NotePropertyName source_pid -NotePropertyValue $PID
   $snapshot|Add-Member -NotePropertyName icons -NotePropertyValue @($icons)

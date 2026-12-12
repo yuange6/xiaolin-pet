@@ -45,19 +45,40 @@ static func reflect(stats: Dictionary,day: String,suppressed: Array=[]) -> Dicti
     if memory.get("logical_key","")==key:id=memory.id;memory.content=Events.summary(stats.events,day);memory.updated=Time.get_unix_time_from_system();break
    if id=="":id=Memory.remember(stats.memories,Events.summary(stats.events,day),"autobiography","local_event_summary")
    for memory in stats.memories:
-    if memory.id==id:memory.evidence_ids=evidence.duplicate();memory.logical_key=key;memory.derived=true;memory.evidence_events=entries.slice(-128).duplicate(true)
+    if memory.id==id:memory.evidence_ids=evidence.slice(-128);memory.logical_key=key;memory.derived=true;memory.evidence_events=entries.slice(-128).duplicate(true)
    created.append(id)
- for pair in [[growth.food_counts,"food"],[growth.toy_counts,"toy"],[growth.rest_places,"rest"]]:
-  if pair[0].is_empty():continue
-  var best="";var count=0.0
-  for key in pair[0]:
-   if float(pair[0][key])>count:best=key;count=float(pair[0][key])
-  if count<3:continue
-  var key="habit:"+str(pair[1])+":"+best
+ # Rebuild candidates from bounded evidence across days, not just today's counters.
+ var groups={}
+ var observed={}
+ var sources_today=entries.duplicate()
+ for trace in growth.trace.slice(-30):
+  if trace.day!=day and "key:daily:"+trace.day not in suppressed:
+   sources_today.append_array(Events.clean(trace.get("evidence_events",[]),128))
+ for event in sources_today:
+  if observed.has(event.id) or event.id in suppressed:continue
+  observed[event.id]=true
+  var kind=event.kind
+  var value=""
+  match kind:
+   "food","toy":value=str(event.data.get(kind,""))
+   "rest_spot":
+    kind="rest";value="%d,%d"%[roundi(float(event.data.get("x",0))/80),roundi(float(event.data.get("y",0))/80)]
+   "outfit":value=str(event.data.get("name",""))
+   "activity":
+    if not str(event.data.get("action","")).begins_with("exercise:") or event.data.get("result")!="完成":continue
+    kind="sport";value=str(event.data.get("name",""))
+  if value.is_empty():continue
+  if not groups.has(kind):groups[kind]={}
+  if not groups[kind].has(value):groups[kind][value]=[]
+  groups[kind][value].append(event)
+ for kind in groups:
+  var best=""
+  for value in groups[kind]:
+   if best=="" or groups[kind][value].size()>groups[kind][best].size():best=value
+  var supporting=groups[kind][best]
+  if supporting.size()<3 or not supporting.any(func(event):return event.day==day):continue
+  var key="habit:"+kind+":"+best
   if "key:"+key in suppressed:continue
-  var supporting=[]
-  for event in stats.events:
-   if (pair[1]=="food" and event.kind=="food" and event.data.get("food")==best) or (pair[1]=="toy" and event.kind=="toy" and event.data.get("toy")==best) or (pair[1]=="rest" and event.kind=="rest_spot" and "%d,%d"%[roundi(float(event.data.get("x",0))/80),roundi(float(event.data.get("y",0))/80)]==best):supporting.append(event)
   var existing={}
   for memory in stats.memories:
    if memory.get("logical_key","")==key:existing=memory;break
@@ -67,7 +88,10 @@ static func reflect(stats: Dictionary,day: String,suppressed: Array=[]) -> Dicti
    if not known.has(event.id):snapshots.append(event);known[event.id]=true
   snapshots=snapshots.slice(-128)
   if snapshots.size()<3:continue
-  var content={"food":"实际记录中常选择的食物：","toy":"实际记录中常玩的玩具：","rest":"多次休息的位置网格："}[pair[1]]+best+"（可追溯 %d 次）"%snapshots.size()
+  var label=best
+  if kind=="food":label=str(preload("res://scripts/life.gd").settings().foods.get(best,{}).get("name",best))
+  if kind=="toy":label={"ball":"球","feather":"羽毛","mouse":"小老鼠"}.get(best,best)
+  var content={"food":"实际记录中常选择的食物：","toy":"实际记录中常玩的玩具：","rest":"多次休息的位置网格：","sport":"我多次完成的运动：","outfit":"我常穿的衣服："}[kind]+label+"（可追溯 %d 次）"%snapshots.size()
   var id=str(existing.get("id",""))
   if id=="":id=Memory.remember(stats.memories,content,"procedure","local_event_rules")
   var sources=[]
@@ -84,10 +108,17 @@ static func reflect(stats: Dictionary,day: String,suppressed: Array=[]) -> Dicti
   if trace.day==day:old_delta=float(trace.get("change",{}).get("curiosity",0))
  growth.traits.curiosity=clampf(float(growth.traits.curiosity)+delta-old_delta,.5,.8)
  growth.trace=growth.trace.filter(func(trace):return trace.day!=day)
- growth.trace.append({"day":day,"evidence_ids":evidence,"change":{"curiosity":delta},"reason":"依据实际探索和休息记录，缓慢调整活动倾向","evidence_events":entries.slice(-128).duplicate(true)});growth.trace=growth.trace.slice(-180)
+ growth.trace.append({"day":day,"evidence_ids":evidence.slice(-128),"change":{"curiosity":delta},"reason":"依据实际探索和休息记录，缓慢调整活动倾向","evidence_events":entries.slice(-128).duplicate(true)});growth.trace=growth.trace.slice(-180)
  growth.last_day=day;growth.processed_counts[day]=entries.size()
  if growth.processed_counts.size()>180:growth.processed_counts.erase(growth.processed_counts.keys()[0])
  return {"changed":true,"memories":created}
+static func affinity(entries: Array,kind: String,value: String) -> float:
+ var key="habit:"+kind+":"+value
+ for entry in entries:
+  if entry.get("source")=="local_event_rules" and entry.get("logical_key")==key and entry.get("status","active")=="active" and entry.get("confirmed",false) and not entry.get("sensitive",false):
+   var age=maxf(0,Time.get_unix_time_from_system()-float(entry.updated))/86400
+   return minf(1,entry.get("evidence_ids",[]).size()/8.0)/(1+age/30)
+ return 0
 static func preferred_place(growth: Dictionary) -> Array:
  var best="";var count=2.0
  for key in growth.rest_places:

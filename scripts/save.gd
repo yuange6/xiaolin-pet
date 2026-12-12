@@ -14,7 +14,7 @@ var notice=""
 var timer=0.0
 var rng=RandomNumberGenerator.new()
 func fresh() -> Dictionary:
- return {"version":5,"events":[],"growth":Growth.fresh(),"short_term":[],"usage":{"requests":0,"tokens":0,"missing":0,"failures":0,"cancelled":0},"chat_settings":{"economy":false,"local_only":false,"global_hotkey":true,"auto_hide":90.0,"proactive_cooldown":900.0,"explore_interval":120.0,"exercise_interval":600.0,"quiet_start":23,"quiet_end":8},"props":{},"memories":[],"life_schema":1,"life":Life.fresh(),"gold":80,"food":8,"bond":0,"mood":85.0,"hunger":85.0,"energy":90.0,"personality":[0,0,0],"quiet":false,"last":Time.get_unix_time_from_system(),"playtime":0.0,"collections":{},"pet_diary":[],"owned":[],"wear":{"outfit":"","head":"","neck":"","brooch":""},"emotion":Emotion.fresh(),"pet":{"roam":true,"office":true,"edges":true,"whole_screen":true,"icons":true,"scale":1.0,"position":[],"sleep":false,"discoveries":0,"last_discovery":0.0,"snack_day":"","last_pet":0.0,"last_touch":0.0,"focus_end":0.0,"favorite_spot":[],"snack_choice":0,"tastes":[0,0,0],"interactions":0,"first_day":Time.get_date_string_from_system(),"last_day":"","days":0,"dizziness":0.0,"fatigue":0.0,"body_weight":50.0,"last_outfit_change":0.0,"outfit_recent":[],"new_outfit":""},"legacy":{}}
+ return {"version":5,"deletion_epoch":"","instance_id":Crypto.new().generate_random_bytes(16).hex_encode(),"events":[],"growth":Growth.fresh(),"short_term":[],"usage":{"requests":0,"tokens":0,"missing":0,"failures":0,"cancelled":0},"chat_settings":{"economy":false,"keep_turns":false,"local_only":false,"global_hotkey":true,"auto_hide":90.0,"proactive_cooldown":900.0,"explore_interval":120.0,"exercise_interval":600.0,"quiet_start":23,"quiet_end":8},"props":{},"memories":[],"life_schema":1,"life":Life.fresh(),"gold":80,"food":8,"bond":0,"mood":85.0,"hunger":85.0,"energy":90.0,"personality":[0,0,0],"quiet":false,"last":Time.get_unix_time_from_system(),"playtime":0.0,"collections":{},"pet_diary":[],"owned":[],"wear":{"outfit":"","head":"","neck":"","brooch":""},"emotion":Emotion.fresh(),"pet":{"roam":true,"office":true,"edges":true,"whole_screen":true,"icons":false,"scale":1.0,"position":[],"sleep":false,"discoveries":0,"last_discovery":0.0,"snack_day":"","last_pet":0.0,"last_touch":0.0,"focus_end":0.0,"favorite_spot":[],"snack_choice":0,"tastes":[0,0,0],"interactions":0,"first_day":Time.get_date_string_from_system(),"last_day":"","days":0,"dizziness":0.0,"fatigue":0.0,"body_weight":50.0,"last_outfit_change":0.0,"outfit_recent":[],"new_outfit":""},"legacy":{}}
 func _ready():
  rng.randomize(); data=fresh()
  if FileAccess.file_exists("user://memory-deleted.json"):
@@ -43,6 +43,7 @@ func sanitize(old: Dictionary) -> Dictionary:
  for k in d:
   if old.has(k) and typeof(old[k])==typeof(d[k]): d[k]=old[k]
   elif old.has(k) and typeof(d[k]) in [TYPE_INT,TYPE_FLOAT]: d[k]=maxf(0,numeric(old[k],d[k]))
+ if d.instance_id.length()!=32 or not d.instance_id.is_valid_hex_number(false):d.instance_id=Crypto.new().generate_random_bytes(16).hex_encode()
  var p=fresh().pet
  if d.pet is Dictionary:
   for k in p:
@@ -75,10 +76,13 @@ func sanitize(old: Dictionary) -> Dictionary:
  d.usage=usage
  var chat_defaults=fresh().chat_settings
  for key in chat_defaults:
-  if key in ["economy","local_only"]:chat_defaults[key]=d.chat_settings.get(key,false)==true;continue
+  if key in ["economy","local_only","keep_turns"]:chat_defaults[key]=d.chat_settings.get(key,false)==true;continue
   if key=="global_hotkey":chat_defaults[key]=bool(d.chat_settings.get(key,true));continue
   chat_defaults[key]=clampf(numeric(d.chat_settings.get(key),chat_defaults[key]),0,23 if key in ["quiet_start","quiet_end"] else 86400)
+ if not d.chat_settings.has("keep_turns") and not d.short_term.is_empty():chat_defaults.keep_turns=true
  d.chat_settings=chat_defaults
+ if not chat_defaults.keep_turns or (not deleted_memory_ids.is_empty() and d.deletion_epoch!=JSON.stringify(deleted_memory_ids).sha256_text()):
+  d.short_term=[]
  d.life=Life.clean(d.life)
  # Existing body weight becomes the baseline of the new energy ledger.
  if not old.has("life"): d.life.energy_balance=(float(p.body_weight)-50)/float(Life.settings().weight_per_energy)
@@ -92,7 +96,11 @@ func sanitize(old: Dictionary) -> Dictionary:
  for i in range(3): d.personality[i]=clampf(numeric(d.personality[i]),0,1000000)
  for key in ["hunger","energy","mood"]: d[key]=clampf(numeric(d[key]),0,100)
  d.food=clampi(int(d.food),0,100000); d.gold=clampf(numeric(d.gold),0,10000000)
- d.pet_diary=d.pet_diary.filter(func(v): return v is String).slice(-80)
+ d.pet_diary=d.pet_diary.filter(func(v):return v is String).slice(-80)
+ for key in deleted_memory_ids:
+  if str(key).begins_with("key:daily:"):
+   var stamp=str(key).substr(10)+"："
+   d.pet_diary=d.pet_diary.filter(func(line):return not line.contains(stamp))
  var owned=[]
  for id in d.owned:
   if id is String and not Catalog.item(id).is_empty() and id not in owned: owned.append(id)
@@ -128,6 +136,7 @@ func read_file(path: String) -> Dictionary:
  if parsed is Dictionary and int(numeric(parsed.get("version",0))) in [1,2,3,4,5]: return parsed
  return {}
 func write_save() -> bool:
+ data.deletion_epoch=JSON.stringify(deleted_memory_ids).sha256_text()
  data.last=Time.get_unix_time_from_system()
  var f=FileAccess.open(PATH+".tmp",FileAccess.WRITE)
  if not f: notice="保存失败，请检查磁盘空间"; return false
@@ -219,6 +228,7 @@ func outfit_weights(month: int,hour: int) -> Dictionary:
   elif mood=="anger" and fashion=="cool": weight+=2
   elif mood=="comfort" and fashion in ["cozy","elegant"]: weight+=1.2
   if hour>=18 and fashion=="elegant": weight+=2
+  weight+=1.5*Growth.affinity(data.memories,"outfit",Catalog.name_of(id))
   if id==data.pet.new_outfit: weight+=5
   if id==data.wear.outfit: weight*=.5
   if id in data.pet.outfit_recent: weight*=.6
@@ -254,6 +264,9 @@ func forget_memory(id: String) -> bool:
    var parts=key.split(":");var bucket={"food":"food_counts","toy":"toy_counts","rest":"rest_places"}.get(parts[1],"")
    if bucket!="":data.growth[bucket].erase(":".join(parts.slice(2)))
   if memory.type=="autobiography":
+   if key.begins_with("daily:"):
+    for event in data.events:
+     if event.day==key.substr(6) and event.id not in cascade:cascade.append(event.id)
    for source_id in memory.get("evidence_ids",[]):
     if source_id not in cascade:cascade.append(source_id)
  for removed_id in cascade:
@@ -271,7 +284,9 @@ func forget_memory(id: String) -> bool:
   return true
  )
  data.short_term=[]
- return write_save()
+ if not write_save():return false
+ # A fallback snapshot must not retain the erased plaintext.
+ return DirAccess.copy_absolute(PATH,PATH+".bak")==OK
 
 func roll_day():
  var today=Time.get_date_string_from_system()
@@ -288,6 +303,20 @@ func record_event(kind: String,payload: Dictionary) -> String:
  var id=Events.record(data,kind,payload)
  if id!="" and not data.events.is_empty():
   if not Events.append_archive(data.events[-1]):notice="活动记录写入失败，请检查磁盘空间"
+  elif data.events.size()>512 and data.events.size()%128==1:
+   # Legacy rows may precede archived rows. Never assume a contiguous prefix.
+   var archived={}
+   var days={}
+   var retained=[]
+   var removed=0
+   for e in data.events:
+    if days.size()<8 and not days.has(e.day):
+     days[e.day]=true
+     for stored in Events.read_archive(e.day,deleted_memory_ids):archived[stored.id]=true
+    if removed<256 and e.id!=id and (archived.has(e.id) or e.id in deleted_memory_ids or "key:daily:"+e.day in deleted_memory_ids):
+     removed+=1
+    else:retained.append(e)
+   data.events=retained
   for milestone in Growth.milestones(data,data.events[-1],deleted_memory_ids):diary(milestone)
  return id
 func reflect_now():

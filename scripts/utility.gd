@@ -15,7 +15,8 @@ func choose(stats: Dictionary,options: Dictionary,rng: RandomNumberGenerator) ->
  if life.is_empty():return "legacy"
  if not life.get("autonomy",true):return "idle"
  if stats.energy<25:queue.clear();reason="恢复体力";return "sleep"
- if float(stats.pet.get("fatigue",0))>55: return "sit"
+ if float(stats.pet.get("fatigue",0))>55:
+  reason="累了，先坐下恢复体力";return "sit"
  var mode=str(life.get("mode","free"))
  if mode=="sleep": return "sleep"
  if mode=="quiet" or options.get("quiet",false) or options.get("focus",false): return "sit"
@@ -47,6 +48,8 @@ func choose(stats: Dictionary,options: Dictionary,rng: RandomNumberGenerator) ->
  if Personality.in_hours(hour,"afternoon_nap",13,15) and stats.energy<70:scores.sleep=18.0+(70-float(stats.energy))*.6
  if Personality.in_hours(hour,"night",23,7):scores.sleep=35.0+(100-float(stats.energy))*.5;scores.walk*=.4
  if life.get("exercise",true) and stats.energy>55 and stats.pet.fatigue<25 and life.thirst>35 and options.get("roam",true): scores.jog=8.0+float(life.boredom)*.7
+ if scores.has("jog"):
+  scores.jog+=6*preload("res://scripts/growth.gd").affinity(stats.get("memories",[]),"sport","慢跑")
  if stats.hunger<30 and stats.get("food",0)>0: scores.feed=100-float(stats.hunger)
  if not options.get("roam",true): scores.erase("walk");scores.erase("explore")
  var frequency=stats.get("chat_settings",{})

@@ -31,6 +31,7 @@ var time=0.0
 var pet_drag=false
 var pet_drag_offset=Vector2i.ZERO
 var drag_started=Vector2.ZERO
+const Continuity=preload("res://scripts/continuity.gd")
 var drag_moved=false
 var drag_velocity=Vector2.ZERO
 var drag_tilt=0.0
@@ -209,6 +210,21 @@ func basic_reply(message: String) -> String:
   if lines is Array and lines.size()>1:
    last_greeting=(last_greeting+randi_range(1,lines.size()-1)+lines.size())%lines.size();return str(lines[last_greeting])
   return "在呢。想聊聊，还是有事要我帮忙？"
+ if text in ["累不累","你累吗","你累不累","累不累？"]:
+  if pet.state in ["sleep","sleepy","yawn"]:return "眼睛都快合上了……我先眯一小会儿。"
+  if Save.data.pet.fatigue>=35 or Save.data.energy<30:return "尾巴都快拖到地上了，先让我坐一会儿吧。"
+  return "还有精神呢。要不要试试接球？" if not Save.data.quiet else "还好，我在旁边安静待一会儿。"
+ if text in ["你穿了什么","今天穿什么","你穿的是什么"]:
+  return "我现在穿的是"+Catalog.name_of(Save.data.wear.outfit)+"。"
+ if text in ["你最近喜欢什么","你最近有什么习惯"]:
+  var interests=Continuity.interests(Save.data.memories)
+  if interests.is_empty():return "还没攒够能看出习惯的记录。再一起玩几天看看？"
+  var habit=str(interests[-1]).get_slice("（",0)
+  var label=habit.get_slice("：",1)
+  if habit.begins_with("实际记录中常选择"):return "最近好几次都挑了"+label+"。嗯，我好像有点偏心它。"
+  if habit.begins_with("实际记录中常玩"):return "最近一有空我就想玩"+label+"。"
+  if habit.begins_with("我常穿"):return "最近总想穿"+label+"，你发现了吗？"
+  return "翻了翻日记，我最近常练"+label+"。"
  if text in ["早上好","早安"]: return "早上好！今天想先做什么？"
  if text in ["晚安","晚上好"]: return "晚上好。需要我陪你聊一会儿吗？"
  if text in ["谢谢","谢谢你","多谢"]: return "不客气，有需要随时叫我。"
@@ -515,7 +531,7 @@ func pet_action(id: int):
   17:
    pet.reset_position(screen_areas()); pet.change("sit",10); get_window().position=Vector2i(pet.pos); pet_say("我在角落陪你。",true)
   18: Save.data.pet.whole_screen=not Save.data.pet.whole_screen; Save.write_save()
-  19: Save.data.pet.icons=not Save.data.pet.icons; Save.write_save()
+  19: Save.data.pet.icons=not Save.data.pet.icons; Save.write_save();stop_helper();desktop_icons=[];start_helper()
   20: wardrobe()
   21: memories()
   22: settings()
@@ -650,6 +666,7 @@ func start_helper():
  f.store_string(src); f.close()
  hotkey_serial=0
  var arguments=PackedStringArray(["-NoProfile","-NonInteractive","-WindowStyle","Hidden","-ExecutionPolicy","Bypass","-File",path,"-OutputPath",ProjectSettings.globalize_path("user://desktop_windows.json"),"-ParentPid",str(OS.get_process_id())])
+ if Save.data.pet.icons:arguments.append("-DesktopIcons")
  if Save.data.chat_settings.global_hotkey:arguments.append("-ChatHotkey")
  helper_pid=OS.create_process("powershell.exe",arguments,false)
 func stop_helper():
@@ -683,17 +700,45 @@ func bubble_local(message: String) -> String:
   if proposal.status=="full":return "记忆已满，请先清理记忆或取消置顶。"
   if proposal.status=="conflict":call_deferred("resolve_memory_conflict",proposal.id);return "这条信息和以前记住的有变化。请你决定更新还是保留。"
   return "记下了。你可以在回忆面板中查看、编辑或删除。" if proposal.id!="" else "想让我记住什么？"
- if message.contains("今天做了什么"):
-  var today=Time.get_date_string_from_system()
-  if "key:daily:"+today in Save.deleted_memory_ids:return "这天的活动记录已经按你的要求忘记了。"
-  return Save.Events.summary(Save.events_for_day(today),today)
+ if message.begins_with("学习笔记："):
+  var note=message.trim_prefix("学习笔记：").strip_edges()
+  if note.is_empty() or note.length()>300 or Memory.sensitive_text(note):return "请只摘录不含敏感信息的要点，最多 300 字。"
+  var note_id=Memory.remember(Save.data.memories,note,"reflection","user_excerpt")
+  if note_id=="":return "没有空位保存这条笔记。"
+  for item in Save.data.memories:
+   if item.id==note_id and item.source=="user_excerpt":item.tags=["摘录","未核验"];item.inferred=true
+  if not Save.write_save():return "笔记暂时没能写入磁盘。"
+  return "这条摘录会标记为未核验，能在回忆里查看和删除。"
+ var plan=Continuity.plan_reply(Save.data.memories,message)
+ if plan!="":
+  if message.begins_with("完成约定") or message.begins_with("取消约定"):clear_chat_session()
+  if not Save.write_save():return "这次变更还没有写入磁盘，请检查存储空间。"
+  return plan
+ var target=Continuity.target_day(message,Time.get_date_string_from_system())
+ if target!="" and ("做了什么" in message or "做了啥" in message or "玩了什么" in message or "日记" in message):
+  if "key:daily:"+target in Save.deleted_memory_ids:return "这天的活动记录已经按你的要求忘记了。"
+  return Continuity.diary(Save.events_for_day(target),target)
  return basic_reply(message)
 func chat_context(message: String) -> Dictionary:
  var memories=Memory.retrieve(Save.data.memories,message,2 if Save.data.chat_settings.economy else 5)
  recall_count=memories.size()
  var relevant=[]
- for entry in memories:relevant.append({"type":entry.type,"content":entry.content,"source":entry.source,"inferred":entry.get("inferred",false),"evidence_ids":entry.get("evidence_ids",[]).slice(0,6)})
- return {"economy":Save.data.chat_settings.economy,"traits":Save.data.growth.traits,"time":Time.get_datetime_string_from_system(),"mood":Emotion.label(Save.data.emotion),"energy":Save.data.energy,"hunger":Save.data.hunger,"fatigue":Save.data.pet.fatigue,"body_weight":Save.data.pet.body_weight,"wear":Save.data.wear,"behavior":pet.state_label(),"today":Save.Events.summary(Save.events_for_day(Time.get_date_string_from_system()),Time.get_date_string_from_system()) if "key:daily:"+Time.get_date_string_from_system() not in Save.deleted_memory_ids else "该日活动已删除","recent_events":Save.data.pet_diary.slice(-4),"memories":relevant}
+ for entry in memories:relevant.append({"type":entry.type,"content":str(entry.content).left(400),"source":entry.source,"inferred":entry.get("inferred",false)})
+ var today=Time.get_date_string_from_system()
+ var target=Continuity.target_day(message,today)
+ if target=="" and ("上次" in message or "接着" in message):target=Continuity.relative_day(today,1)
+ var past=""
+ if target!="" and target!=today and "key:daily:"+target not in Save.deleted_memory_ids:
+  past=Continuity.diary(Save.events_for_day(target),target).left(300)
+ var plans=[]
+ var ask_plan=["约定","约好","说好","接着","计划","待办","做完","上次提"].any(func(word):return word in message)
+ if ask_plan:
+  var open=Continuity.open_plans(Save.data.memories)
+  var weekdays=["周一","周二","周三","周四","周五","周六","周日"]
+  for weekday in weekdays:
+   if weekday in message:open=open.filter(func(item):return weekday in item.content);break
+  for plan in open.slice(0,3):plans.append(str(plan.content).left(100))
+ return {"past":past,"open_plans":plans,"habits":Continuity.interests(Save.data.memories),"thirst_reserve":Save.data.life.thirst,"outfit":Catalog.name_of(Save.data.wear.outfit),"intent":pet.utility.reason,"emotion_reason":Save.data.emotion.reason,"economy":Save.data.chat_settings.economy,"traits":Save.data.growth.traits,"time":Time.get_datetime_string_from_system(),"mood":Emotion.label(Save.data.emotion),"energy":Save.data.energy,"hunger":Save.data.hunger,"fatigue":Save.data.pet.fatigue,"body_weight":Save.data.pet.body_weight,"wear":Save.data.wear,"behavior":pet.state_label(),"today":Save.Events.summary(Save.events_for_day(today),today).left(360) if "key:daily:"+Time.get_date_string_from_system() not in Save.deleted_memory_ids else "该日活动已删除","recent_events":Save.data.pet_diary.slice(-2).map(func(line):return str(line).left(120)),"memories":relevant}
 func apply_chat_action(action: String):
  if pet_drag or pet.state in ["sleep","dizzy","winded"]:return
  match action:
@@ -765,9 +810,11 @@ func flush_activity():
  if activity_state!="" and activity_seconds>=1:Save.record_event("activity",{"action":activity_state,"seconds":activity_seconds})
  activity_seconds=0
 func save_chat_turn(message: String,reply: String):
- if Memory.sensitive_text(message) or Memory.sensitive_text(reply) or message.begins_with("记住:") or message.begins_with("记住："):
+ if message.begins_with("学习笔记：") or message.begins_with("约定：") or message.begins_with("约定:") or message.begins_with("取消约定") or message.begins_with("完成约定") or message in ["我的约定","还有什么约定","还有什么约定？"] or Memory.sensitive_text(message) or Memory.sensitive_text(reply) or message.begins_with("记住:") or message.begins_with("记住："):
   if is_instance_valid(bubble):bubble.history=Save.data.short_term.duplicate(true)
   Save.write_save();return
+ if not Save.data.chat_settings.keep_turns:
+  Save.record_event("chat",{});Save.write_save();return
  Save.data.short_term.append({"role":"user","content":message.substr(0,4000)})
  Save.data.short_term.append({"role":"assistant","content":reply.substr(0,4000)});Save.data.short_term=Save.data.short_term.slice(-12)
  Save.record_event("chat",{});Save.write_save()

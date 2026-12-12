@@ -33,7 +33,7 @@ Windows AI 桌宠，基于 Godot 4.7.2。保留原有狐耳人物和十套服装
 本地安装包：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -LocalZip .\XiaolinPet-5.0.1-rc.4-Windows.zip
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -LocalZip .\XiaolinPet-5.0.1-rc.5-Windows.zip
 ```
 
 可附加 `-Startup` 创建开机快捷方式，或 `-NoLaunch` 只安装。隔离验证使用 `-InstallDir <测试目录> -NoShortcuts -NoLaunch`。
@@ -59,3 +59,5 @@ python -m unittest discover -s tests -p test_chat_bridge.py
 ## 本地复验
 
 在 ZIP 所在目录保留同批次独立下载的 SHA256SUMS.txt，用 sha256sum -c SHA256SUMS.txt 校验两个压缩包。仅下载 Windows 包时可用 Get-FileHash 对照对应行。清单不在 ZIP 内。解压后运行 `.\XiaolinPet.exe --headless -- --verify-package`，rc.3 起也支持 `.\XiaolinPet.exe --headless --verify-package`。旧版必须使用分隔符。程序内检查仅验证资源，不能替代压缩包哈希核对。
+
+人格记忆专项的使用方法、备份边界和资源实测见 [使用与复验](docs/人格记忆使用与复验.md)，源码调研与取舍见 [开源机制研究](docs/开源机制研究.md)。

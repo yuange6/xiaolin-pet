@@ -86,6 +86,7 @@ var landing=0.0
 var sparkle=0.0
 var elapsed=0.0
 var dizziness=0.0
+var cached_outfit=null
 var sheets={}
 var regions={}
 var atlas_metadata={}
@@ -245,6 +246,10 @@ func sequence_frame(name: String,index: int) -> AtlasTexture:
 func prepare_sprite():
  if frames.is_empty():return
  var id=str(appearance.get("outfit",""));var running=pet_state in TRAVEL
+ if cached_outfit!=id:
+  # Keep crossfade textures alive through current_sprite and previous_sprite.
+  sheets.clear();regions.clear();stride_sets.clear();mesh_cache.clear()
+  cached_outfit=id
  if running and not dragging and (id=="" or id=="mint" or id in LEFT_ROWS):
   var variant=body_variant
   body_variant="normal"

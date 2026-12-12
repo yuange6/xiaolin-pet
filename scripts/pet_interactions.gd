@@ -95,7 +95,7 @@ func memories():
  for entry in Save.data.memories:
   if memory_kind!="all" and entry.type!=memory_kind:continue
   if query!="" and not str(entry.content).to_lower().contains(query.to_lower()):continue
-  panel.line(("★ " if entry.get("pinned",false) else "")+str(entry.content))
+  panel.line(("【"+str(entry.tags[0])+"】" if entry.source=="user_plan" and not entry.tags.is_empty() else "")+("★ " if entry.get("pinned",false) else "")+str(entry.content))
   var actions=panel.grid()
   panel.action("编辑",func():edit_memory(entry),actions);panel.action("来源",func():evidence(entry),actions)
   panel.action("取消固定" if entry.get("pinned",false) else "固定",func():entry.pinned=not entry.get("pinned",false);Save.write_save();memories(),actions)
@@ -177,6 +177,14 @@ func preferences():
  var u=Save.data.usage
  panel.line("请求 %d 次 · 失败 %d · 取消 %d"%[u.requests,u.failures,u.cancelled])
  panel.line("接口已报告 %d Token，另有 %d 次成功回复未报告用量。后台不主动请求模型。"%[u.tokens,u.missing],13)
+ panel.line("约定：周六读书  ·  我的约定  ·  完成约定：周六读书  ·  取消约定：周六读书",13)
+ panel.line("学习笔记：手动摘录的内容。不会自动访问网页或读取文件。",13)
+ var keep=CheckBox.new();keep.text="重启后保留最近六轮对话";keep.button_pressed=Save.data.chat_settings.keep_turns;panel.box.add_child(keep)
+ keep.toggled.connect(func(on):
+  Save.data.chat_settings.keep_turns=on
+  if not on:app.clear_memory_context()
+  if Save.write_save() and not on:Save.write_save()
+ )
  for pair in [["低消耗 · 最近两轮与两条记忆","economy"],["仅本地 · 暂停联网聊天","local_only"]]:
   var toggle=CheckBox.new();toggle.text=pair[0];toggle.button_pressed=Save.data.chat_settings[pair[1]];panel.box.add_child(toggle)
   toggle.toggled.connect(func(on):Save.data.chat_settings[pair[1]]=on;Save.write_save())
@@ -188,6 +196,7 @@ func preferences():
  panel.action("返回设置",settings)
 func diagnostics():
  begin("diagnostics","运行详情 · 本地快照")
+ panel.line("本机实例 "+Save.data.instance_id.left(12)+" · 仅随完整备份迁移",13)
  panel.line("动作 "+app.pet.state_label()+" · 目标 "+("无" if app.world.target=="" else app.world.target))
  panel.line("情绪 "+app.Emotion.label(Save.data.emotion)+" · "+str(Save.data.emotion.reason))
  panel.line("意图 "+app.pet.utility.reason+" · 后续 "+str(app.pet.utility.queue))
