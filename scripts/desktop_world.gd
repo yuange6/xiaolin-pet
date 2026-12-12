@@ -19,13 +19,17 @@ const PROPS=["nest","bed","sofa","water","food","desk","book","computer","scale"
 const TOYS=["ball","yarn","butterfly","bubble","laser","frisbee","paper","wand"]
 func summon(kind: String,where: Vector2,theme: Theme):
  if kind not in PROPS and kind not in TOYS:return
- if objects.has(kind):objects[kind].enabled=true;objects[kind].show();return
+ if objects.has(kind):
+  var existing=objects[kind]
+  if not existing.enabled:existing.position=Vector2i(safe_position(where))
+  existing.enabled=true;existing.show();return
  var object=ObjectWindow.new();object.kind=kind;object.prop=kind in PROPS;object.theme=theme;add_child(object);object.position=Vector2i(safe_position(where))
  object.moved.connect(func():
   save_positions()
   if game and kind=="ball" and not returning:waiting_for_throw=false;toy_cooldown=0
  )
  object.removed.connect(func():
+  put_away(kind)
   save_positions()
   if game and kind=="ball":finish_game()
  )
@@ -40,7 +44,13 @@ func save_positions():
  for kind in objects:
   var object=objects[kind]
   if object.enabled and object.prop:save_state[kind]=[object.position.x,object.position.y]
+func put_away(kind: String):
+ if not objects.has(kind):return
+ var object=objects[kind]
+ object.enabled=false;object.dragging=false;object.velocity=Vector2.ZERO;object.hide()
+ if target==kind:target="";returning=false;toy_play_time=0
 func restore(data: Dictionary,theme: Theme):
+ if game:finish_game(false)
  for object in objects.values():object.queue_free()
  objects.clear();target="";returning=false
  save_state=data
@@ -49,17 +59,21 @@ func restore(data: Dictionary,theme: Theme):
   var point=placements[kind]
   if kind in PROPS and point is Array and point.size()==2 and (point[0] is int or point[0] is float) and (point[1] is int or point[1] is float):summon(kind,Vector2(float(point[0]),float(point[1])),theme)
 func hide_all():
- for object in objects.values():object.enabled=false;object.hide()
+ if game:finish_game(false)
+ for kind in objects:put_away(kind)
+ save_positions()
  target="";returning=false
 func set_display(value: bool):
  for object in objects.values():object.visible=value and object.enabled
 func tick(dt: float,brain,stats: Dictionary,areas: Array,allowed: bool):
+ if game and (stats.energy<40 or stats.pet.fatigue>35 or brain.state in ["sleep","winded","dizzy"]):
+  finish_game(false)
  set_display(allowed)
  if not allowed:return
  toy_cooldown=maxf(0,toy_cooldown-dt)
  if game:
   game_left-=dt
-  if game_left<=0:finish_game()
+  if game_left<=0:finish_game();return
  for object in objects.values():
   if object.visible:object.advance(dt,brain.area_for(Vector2(object.position),areas))
  if target!="":
@@ -105,6 +119,7 @@ func tick(dt: float,brain,stats: Dictionary,areas: Array,allowed: bool):
   if stats.energy<40 or stats.pet.fatigue>35:return
   target=kind;toy_play_time=0;return_origin=brain.pos;brain.start_float(target_position(object,brain));break
 func visit(kind: String,brain):
+ if game:return
  if not objects.has(kind) or not objects[kind].visible:return
  target=kind;returning=false;return_origin=brain.pos;brain.start_float(target_position(objects[kind],brain))
 func use_prop(kind: String,brain,stats: Dictionary):
@@ -119,11 +134,19 @@ func use_prop(kind: String,brain,stats: Dictionary):
   "scale":activity.emit("say","当前虚拟体型指数：%d。"%int(stats.pet.body_weight));brain.change("look",4)
  activity.emit("prop_used",kind)
 func start_game():
+ if not objects.has("ball"):return
+ var ball=objects.ball
+ ball.velocity=Vector2.ZERO;ball.dragging=false;ball.enabled=true;ball.show()
  game=true;rounds=0;score=0;game_left=120;toy_cooldown=0;waiting_for_throw=true;target="";returning=false
  activity.emit("say","拖动小球抛给我吧，一起接回五次！")
-func finish_game():
+func finish_game(celebrate=true):
  if not game:return
- game=false;target="";returning=false
+ game=false;game_left=0;target="";returning=false;waiting_for_throw=true
+ toy_play_time=0;toy_cooldown=2
+ put_away("ball")
+ if not celebrate:
+  activity.emit("game_cancelled","")
+  return
  activity.emit("game_finished","接球挑战结束，这次接回了 %d 次。"%score)
 
 func safe_position(point: Vector2) -> Vector2:

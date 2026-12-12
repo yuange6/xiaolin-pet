@@ -56,5 +56,19 @@ func run():
  check(app.mini_game.score==1 and app.pet.state=="greet" and app.view.get_instance_id()==body_id,"配对成功由原桌宠实际回应")
  app.mini_game.finish();app.mini_game.hide();app.interactions.growth();await get_tree().process_frame
  check(app.mode=="desktop" and app.view.visible and app.interactions.panel.page=="growth","成长管理也不离开本体")
+ app.interactions.hide()
+ for action in ["stop","chat","cards","quiet"]:
+  Save.data.energy=90;Save.data.pet.fatigue=0;app.pet.change("idle",5);app.pet_action(33)
+  await get_tree().create_timer(.25).timeout
+  check(app.world.game and app.world.objects.ball.visible,"开始接球 "+action)
+  match action:
+   "stop":app.catch_hud.stop_requested.emit()
+   "chat":app.open_bubble();app.bubble.dismiss()
+   "cards":app.open_mini_game("memory");app.mini_game.finish();app.mini_game.hide()
+   "quiet":app.set_life_mode("quiet")
+  await get_tree().create_timer(.2).timeout
+  app.set_life_mode("free")
+  await get_tree().create_timer(.2).timeout
+  check(not app.world.game and not app.world.objects.ball.visible and not app.world.objects.ball.enabled and not app.catch_hud.visible,"中止后球和计分均不重现 "+action)
  app.stop_helper();app.queue_free();Save.data=old;Save.write_save()
  print("PET_INTERACTION_RESULT %d/%d"%[total-failures,total]);get_tree().quit(1 if failures else 0)

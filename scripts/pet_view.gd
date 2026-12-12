@@ -150,6 +150,7 @@ func life_frame(id: String,index: int) -> AtlasTexture:
  var texture=sheets[key];var cell=texture.get_size()/Vector2(4,3)
  return prepared_frame(texture,path,index,4,cell,key)
 const SEQUENCES={
+ "read":["read",.15,true],
  "talk": ["talk", .11, true],
  "drink": ["drink", .48, false],
  "wake": ["wake", .40, false],
@@ -208,14 +209,16 @@ func prepare_sprite():
    sequence=["blink",.075,false]
   if not sequence.is_empty():
    var clock=fmod(state_clock,4.8)-4.35 if pet_state=="idle" else state_clock
+   if pet_state=="read":clock=maxf(0,fmod(clock,6.0)-5.05)
    var tick=int(maxf(0,clock)/float(sequence[1]))
-   var candidate=sequence_frame(sequence[0],tick%6 if sequence[2] else mini(tick,5))
+   var candidate=sequence_frame(sequence[0],tick%6 if sequence[2] and pet_state!="read" else mini(tick,5))
    if candidate!=null:
     texture=candidate
     var standing=sequence_frame(sequence[0],5 if sequence[0]=="wake" else 0)
     if standing!=null:reference=standing
  var envelope=full_envelope(id).max(reference.get_size()).max(texture.get_size())
  var factor=minf(200.0/envelope.y,190.0/envelope.x)
+ if id=="" and pet_state=="read" and not dragging:factor=176.0/470.0
  var size=texture.get_size()*factor
  var bob=sin(elapsed*2)*1.1 if pet_state in ["sleep","hover","icon_watch","lie"] else sin(elapsed*4)*1.5 if pet_state=="drink" else 0.0
  current_sprite={"texture":texture,"rect":Rect2(Vector2(108-size.x/2,248-size.y+bob),size),"flip":running and face<0}

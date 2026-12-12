@@ -41,5 +41,23 @@ func run():
  check(not world.game,"接球挑战超时结束")
  world.start_game();world.finish_game();check(not world.game and world.target=="","接球挑战可中途退出")
  world.tick(.1,brain,stats,areas,false);check(not world.objects.ball.visible,"全屏或安静状态隐藏桌面道具")
+ world.summon("water",Vector2(420,430),Theme.new())
+ world.summon("ball",Vector2(400,400),Theme.new());world.start_game()
+ var ball=world.objects.ball
+ ball.dragging=true;ball.velocity=Vector2(100,100);world.returning=true;world.target="ball"
+ world.finish_game();world.set_display(true)
+ check(not ball.visible and not ball.enabled and not ball.dragging and ball.velocity==Vector2.ZERO,"退出后收球且解除拖拽和惯性")
+ check(world.objects.water.visible and not world.returning and world.target=="","其他道具保留且停止追逐")
+ world.start_game();world.game_left=.01;world.tick(.1,brain,stats,areas,true)
+ check(not ball.enabled and not ball.visible,"超时自动收球")
+ world.start_game();world.hide_all()
+ check(not world.game and not ball.enabled,"一键收起同步取消游戏")
+ world.start_game();stats.energy=20;world.tick(.1,brain,stats,areas,true)
+ check(not world.game and not ball.enabled,"体力不足时停止等球")
+ stats.energy=90;world.start_game();ball.removed.emit()
+ check(not world.game and not ball.enabled,"手动移除立即清场")
+ world.start_game();world.rounds=4;world.target="ball";world.returning=true;world.return_origin=brain.pos
+ brain.change("idle",3);stats.pet.fatigue=0;world.tick(.1,brain,stats,areas,true)
+ check(not world.game and not ball.enabled and world.rounds==5,"第五次接回后自动收球")
  world.queue_free()
  print("WORLD_RESULT %d/%d"%[total-failures,total]);get_tree().quit(1 if failures else 0)

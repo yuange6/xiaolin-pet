@@ -19,6 +19,9 @@ func _ready():
  hint=Label.new();hint.position=Vector2(16,39);hint.add_theme_font_size_override("font_size",13);hint.modulate=Color("b6d9e9");canvas.add_child(hint)
  var close=Button.new();close.text="×";close.position=Vector2(265,9);close.size=Vector2(24,24);canvas.add_child(close);close.pressed.connect(func():stop_requested.emit();hide())
  close_requested.connect(func():stop_requested.emit();hide())
+func _unhandled_key_input(event):
+ if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+  stop_requested.emit();hide()
 func refresh(next_score: int,seconds: float,next_waiting: bool):
  if score!=next_score:pulse=1
  score=next_score;remaining=seconds;waiting=next_waiting;result=false

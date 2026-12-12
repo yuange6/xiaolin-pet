@@ -97,7 +97,7 @@ func _ready():
    var prefix="res://assets/life_actions/"+("default" if outfit=="" else outfit)
    var path=prefix+("_full" if ResourceLoader.exists(prefix+"_full.png") else "_daily")
    var exists=ResourceLoader.exists(path+".png") and FileAccess.file_exists(path+".qc.json");print("PACKAGE_ACTION_ART "+str(outfit)+" "+str(exists));valid=valid and exists
-  for action in ["blink","talk","drink","eat","jump","wake","walk","wave","rest","tired","catch"]:
+  for action in ["blink","talk","drink","eat","jump","wake","walk","wave","rest","tired","catch","read"]:
    var path="res://assets/life_actions/sequence_"+action
    var ok=ResourceLoader.exists(path+".png") and FileAccess.file_exists(path+".qc.json")
    if ok:
@@ -469,7 +469,8 @@ func pet_action(id: int):
   33:
    if is_instance_valid(bubble):bubble.dismiss()
    if is_instance_valid(mini_game) and mini_game.visible:mini_game.finish();mini_game.hide()
-   if world.game:world.finish_game()
+   if world.game:world.finish_game(false)
+   elif Save.data.energy<40 or Save.data.pet.fatigue>35 or pet.state in ["sleep","winded","dizzy"]:pet_say("让我歇一会儿，再一起接球吧。",true)
    else:world.summon("ball",pet.pos+Vector2(-150,140),root.theme);world.start_game()
   34: food_page()
   35: open_mini_game("memory")
@@ -536,7 +537,7 @@ func update_desktop(dt: float):
   bubble.follow(pet.pos,pet.scale_factor,pet.current_area)
   if probe_fullscreen:bubble.dismiss()
  if is_instance_valid(mini_game) and mini_game.visible:
-  if probe_fullscreen:mini_game.hide()
+  if probe_fullscreen:mini_game.finish();mini_game.hide()
   else:mini_game.follow(pet.pos,pet.scale_factor,pet.current_area)
  var previous_state=pet.state
  pet.tick(dt,screen_areas(),pet_platforms,Vector2(DisplayServer.mouse_get_position()),Save.data,options)
@@ -544,10 +545,11 @@ func update_desktop(dt: float):
   var kind={"sleep":"bed","work":"desk","read":"book","write":"desk","computer":"computer","stretch":"mat"}[pet.state]
   if world.objects.has(kind) and world.objects[kind].enabled and Save.data.life.autonomy:world.visit(kind,pet)
  drain_pet_events()
+ if is_instance_valid(world) and world.game and (Save.data.quiet or Save.data.life.mode!="free" or float(Save.data.pet.focus_end)>now):world.finish_game(false)
  if is_instance_valid(world):world.tick(dt,pet,Save.data,screen_areas(),not probe_fullscreen and mode=="desktop" and not Save.data.quiet and Save.data.life.mode=="free" and float(Save.data.pet.focus_end)<=now and not (is_instance_valid(bubble) and bubble.visible) and not (is_instance_valid(mini_game) and mini_game.visible))
  if is_instance_valid(world) and world.game:
   if not is_instance_valid(catch_hud):
-   catch_hud=CatchHUD.new();catch_hud.theme=root.theme;add_child(catch_hud);catch_hud.stop_requested.connect(func():world.finish_game())
+   catch_hud=CatchHUD.new();catch_hud.theme=root.theme;add_child(catch_hud);catch_hud.stop_requested.connect(func():world.finish_game(false))
   if not probe_fullscreen:
    catch_hud.refresh(world.score,world.game_left,world.waiting_for_throw);catch_hud.follow(pet.pos,pet.current_area);catch_hud.show()
   else:catch_hud.hide()
@@ -588,6 +590,8 @@ func stop_helper():
  pet_platforms=[]; probe_ok=false; previous_idle=-1.0;hotkey_available=false
 
 func open_bubble():
+ if is_instance_valid(world) and world.game:world.finish_game(false)
+ if is_instance_valid(catch_hud):catch_hud.hide()
  interactions.hide()
  if is_instance_valid(mini_game) and mini_game.visible:mini_game.finish();mini_game.hide()
  if mode!="desktop":desktop()
@@ -631,6 +635,9 @@ func world_event(action: String,text: String):
   "exercise":exercise_pending=true
   "say":pet_say(text,true,8)
   "toy_finished":Save.record_event("toy",{"toy":world.last_toy});Save.Life.touch(Save.data,"play");Save.data.mood=minf(100,float(Save.data.mood)+3);pet_say("这个小玩具还挺有意思的。")
+  "game_cancelled":
+   if is_instance_valid(catch_hud):catch_hud.hide()
+   if pet.state=="float":pet.change("idle",2)
   "game_finished":
    Save.record_event("game",{"game":"冰晶接球","score":world.score});Save.diary(text);pet_say(text,true,8);pet.change("greet",3);pet_reward_sparkle=2;Save.write_save()
    if is_instance_valid(catch_hud):catch_hud.end_result(world.score)
@@ -647,7 +654,7 @@ func open_mini_game(kind: String):
  if kind!="memory":return
  interactions.hide()
  if is_instance_valid(bubble):bubble.dismiss()
- if is_instance_valid(world) and world.game:world.finish_game()
+ if is_instance_valid(world) and world.game:world.finish_game(false)
  if is_instance_valid(catch_hud):catch_hud.hide()
  if pet.state in ["sleep","dizzy","winded"] or Save.data.energy<25:pet_say("先休息一会儿，待会再玩吧。",true);return
  if is_instance_valid(mini_game):mini_game.queue_free()
