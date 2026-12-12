@@ -10,6 +10,14 @@ func check(value: bool,message: String):
  else:failures+=1;push_error("FAIL "+message)
 func _ready():call_deferred("run")
 func run():
+ var full=[]
+ for i in range(1000):full.append({"id":str(i),"content":str(i),"type":"fact","importance":80,"pinned":false})
+ full[1].importance=0;full[1].pinned=true
+ full[2].importance=5
+ Memory.remember(full,"new")
+ check(full.size()==1000 and full[0].id=="0" and full[1].id=="1" and full[2].id=="3","capacity protects pinned and important memories")
+ for item in full:item.pinned=true
+ check(Memory.remember(full,"blocked")=="" and full.size()==1000 and full.back().content=="new","full pinned list rejects insertion")
  var memories=[]
  var first=Memory.propose_fact(memories,"我叫小圆")
  var second=Memory.propose_fact(memories,"我叫阿圆")

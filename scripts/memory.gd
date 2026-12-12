@@ -31,8 +31,20 @@ static func remember(entries: Array,text: String,kind="fact",source="user",confi
  var id="%d-%s"%[Time.get_ticks_usec(),str(randi())]
  entries.append({"id":id,"type":kind,"content":text,"source":source,"tags":[],"created":now,"updated":now,"last_used":0.0,"uses":0,"importance":50.0,"confidence":1.0,"auto_update":false,"confirmed":confirmed,"inferred":not confirmed,"sensitive":false,"pinned":false})
  if entries.size()>1000:
-  for i in range(entries.size()):
-   if not entries[i].get("pinned",false): entries.remove_at(i);break
+  # Keep pinned entries and preserve older high-value memories.
+  var victim=-1
+  var lowest=INF
+  for i in range(entries.size()-1):
+   var item=entries[i]
+   if item.get("pinned",false) or item.get("status","active")=="pending":continue
+   var score=-1.0 if item.get("status","active")=="superseded" else float(item.get("importance",50))
+   if score<lowest:
+    lowest=score
+    victim=i
+  if victim<0:
+   entries.pop_back()
+   return ""
+  entries.remove_at(victim)
  return id
 static func retrieve(entries: Array,query: String,limit=5) -> Array:
  var scored=[];var text=query.to_lower();var now=Time.get_unix_time_from_system()
@@ -74,6 +86,7 @@ static func propose_fact(entries: Array,text: String,source="user") -> Dictionar
   for entry in entries:
    if entry.type=="fact" and entry.get("status","active")=="active" and fact_key(entry.content)==key:conflicts.append(entry.id)
  var id=remember(entries,text,"fact",source,conflicts.is_empty())
+ if id.is_empty():return {"status":"full","id":""}
  for entry in entries:
   if entry.id==id:entry.logical_key=key;entry.conflicts=conflicts;entry.status="active" if conflicts.is_empty() else "pending";entry.inferred=false
  return {"status":"added" if conflicts.is_empty() else "conflict","id":id}

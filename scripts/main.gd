@@ -591,6 +591,7 @@ func bubble_local(message: String) -> String:
  if message.begins_with("记住：") or message.begins_with("记住:"):
   var proposal=Memory.propose_fact(Save.data.memories,message.substr(3))
   Save.write_save()
+  if proposal.status=="full":return "记忆已满，请先清理记忆或取消置顶。"
   if proposal.status=="conflict":call_deferred("resolve_memory_conflict",proposal.id);return "这条信息和以前记住的有变化。请你决定更新还是保留。"
   return "记下了。你可以在回忆面板中查看、编辑或删除。" if proposal.id!="" else "想让我记住什么？"
  if message.contains("今天做了什么"):

@@ -12,7 +12,10 @@ func run():
   view.frames.append(frames)
  add_child(view);view.set_process(false)
  var states=["idle","sleep","walk","pet","feed","stretch","groom","look","tail","read","write","computer","wash","drink","yawn","wake","lie","rope","aerobic","roll","sleepy","hover","dizzy","caught"]
- for outfit in ["","spring","summer","sakura","winter","sailor","knit","stars","autumn","velvet","noir"]:
+ var outfits=[""]
+ for item in preload("res://scripts/catalog.gd").all_items():
+  if item.kind=="outfit":outfits.append(item.id)
+ for outfit in outfits:
   view.appearance.outfit=outfit
   for state in states:
    view.pet_state=state;view.pose=Vector2i(0,0);view.face=-1;view.sparkle=1

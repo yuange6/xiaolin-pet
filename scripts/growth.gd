@@ -112,9 +112,12 @@ static func milestones(stats: Dictionary,event: Dictionary,suppressed: Array=[])
  var created=[]
  for key in candidates:
   if key in stats.growth.milestones:continue
-  stats.growth.milestones.append(key)
-  if "key:milestone:"+key in suppressed:continue
+  if "key:milestone:"+key in suppressed:
+   stats.growth.milestones.append(key)
+   continue
   var id=Memory.remember(stats.memories,candidates[key],"relationship","local_milestone")
+  if id.is_empty():continue
+  stats.growth.milestones.append(key)
   for memory in stats.memories:
    if memory.id==id:memory.derived=true;memory.logical_key="milestone:"+key;memory.evidence_ids=[event.id];memory.evidence_events=[event.duplicate(true)];memory.importance=80
   created.append(candidates[key])

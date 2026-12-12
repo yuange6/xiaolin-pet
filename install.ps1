@@ -173,6 +173,16 @@ try {
             Start-Sleep -Milliseconds 800
         }
     }
+    if ($LocalZip) {
+        $ReleaseTag = '本地安装包'
+        $manifestPath = Join-Path $InstallDir 'version.json'
+        if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
+            try {
+                $v = (Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json).version
+                if ($v -match '^[0-9A-Za-z.-]+$') { $ReleaseTag = $v }
+            } catch { Write-Warning '无法读取本地版本号' }
+        }
+    }
     Ok "程序已安装到 $InstallDir（$ReleaseTag）"
 
     # ---------- 7. 快捷方式：已存在则不动，指向固定安装目录 ----------

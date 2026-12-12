@@ -103,6 +103,9 @@ func edit_memory(entry: Dictionary):
   if value.is_empty():return
   if entry.is_empty():
    var id=Memory.remember(Save.data.memories,value)
+   if id.is_empty():
+    panel.heading.text="记忆已满，请先清理或取消置顶"
+    return
    for item in Save.data.memories:
     if item.id==id:item.sensitive=sensitive.button_pressed
   else:entry.content=value;entry.sensitive=sensitive.button_pressed;entry.updated=Time.get_unix_time_from_system();entry.confirmed=true;entry.inferred=false
@@ -126,7 +129,12 @@ func conflict(id: String):
  for pair in [["采用新信息","new"],["保留原信息","old"],["两条都保留","both"]]:panel.action(pair[0],func():Memory.resolve(Save.data.memories,id,pair[1]);app.clear_memory_context();Save.write_save();memories())
 func candidate(text: String):
  begin("candidate","这件事要记住吗？");panel.line(text.substr(0,1000))
- panel.action("确认记住",func():Memory.remember(Save.data.memories,text,"fact","user_confirmed_ai_suggestion",true);Save.write_save();hide())
+ panel.action("确认记住",func():
+  if Memory.remember(Save.data.memories,text,"fact","user_confirmed_ai_suggestion",true).is_empty():
+   panel.heading.text="记忆已满，请先清理或取消置顶"
+   return
+  Save.write_save();hide()
+ )
  panel.action("暂不保存",hide)
 func growth():
  begin("growth","慢慢熟悉，慢慢成长")
