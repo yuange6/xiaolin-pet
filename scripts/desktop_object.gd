@@ -13,8 +13,9 @@ var pointer_previous=Vector2i.ZERO
 var elapsed=0.0
 var ink: Control
 var origin=Vector2.ZERO
-func _ready():
+func _init():
  size=Vector2i(88,76);unresizable=true;borderless=true;transparent=true;transparent_bg=true;always_on_top=true;transient=false
+func _ready():
  var surface=ObjectInk.new();surface.object=self;surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);add_child(surface);ink=surface
  surface.gui_input.connect(handle_input)
  close_requested.connect(func():enabled=false;removed.emit();hide())

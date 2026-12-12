@@ -171,7 +171,9 @@ func pet_discovery(roll: float=-1) -> Dictionary:
  data.pet.last_discovery=now; data.pet.discoveries+=1
  if roll<0: roll=rng.randf()
  var pool: Array=[]
- if roll<.25: pool=Catalog.OUTFITS.duplicate()
+ if roll<.025:
+  pool=Catalog.HIDDEN_OUTFITS.filter(func(item):return item.id not in data.owned)
+ if pool.is_empty() and roll<.25:pool=Catalog.OUTFITS.duplicate()
 
  var result={"ok":true,"cosmetic":false,"id":"","text":""}
  if not pool.is_empty():

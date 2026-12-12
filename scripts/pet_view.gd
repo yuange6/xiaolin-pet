@@ -129,6 +129,21 @@ func life_frame(id: String,index: int) -> AtlasTexture:
  if not sheets.has(key):sheets[key]=load(path)
  var texture=sheets[key];var cell=texture.get_size()/Vector2(4,3)
  return prepared_frame(texture,path,index,4,cell,key)
+const SEQUENCES={
+ "talk": ["talk", .11, true],
+ "drink": ["drink", .48, false],
+ "sleepy": ["wake", .40, false],
+ "feed": ["eat", .40, false],
+ "jumping": ["jump", .25, true],
+}
+func sequence_frame(name: String,index: int) -> AtlasTexture:
+ var key="sequence:"+name
+ var path="res://assets/life_actions/sequence_"+name+".png"
+ if not sheets.has(key):
+  if not ResourceLoader.exists(path):return null
+  sheets[key]=load(path)
+ var texture: Texture2D=sheets[key]
+ return prepared_frame(texture,path,index,3,texture.get_size()/Vector2(3,2),key)
 func prepare_sprite():
  if frames.is_empty():return
  var id=str(appearance.get("outfit",""));var running=pet_state in ["walk","jog","sprint","hurdle","circuit","float","follow","drag","flee","shelter"]
@@ -157,6 +172,18 @@ func prepare_sprite():
   reference=full_frame("",0)
   if reference==null:reference=frames[0][0]
  body_variant=previous_variant
+ if id.is_empty() and not dragging:
+  var sequence=SEQUENCES.get(pet_state,[])
+  if pet_state=="idle" and emotion=="comfort" and fmod(state_clock,4.8)>4.35:
+   sequence=["blink",.075,false]
+  if not sequence.is_empty():
+   var clock=fmod(state_clock,4.8)-4.35 if pet_state=="idle" else state_clock
+   var tick=int(maxf(0,clock)/float(sequence[1]))
+   var candidate=sequence_frame(sequence[0],tick%6 if sequence[2] else mini(tick,5))
+   if candidate!=null:
+    texture=candidate
+    var standing=sequence_frame(sequence[0],5 if sequence[0]=="wake" else 0)
+    if standing!=null:reference=standing
  var envelope=full_envelope(id).max(reference.get_size()).max(texture.get_size())
  var factor=minf(200.0/envelope.y,190.0/envelope.x)
  var size=texture.get_size()*factor

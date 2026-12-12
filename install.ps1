@@ -21,7 +21,10 @@ $ZipName    = ''
 $DownloadUrl = ''
 $SumUrl     = ''
 
-if ($LocalZip -and (Test-Path -LiteralPath $LocalZip)) {
+if ($LocalZip -and -not (Test-Path -LiteralPath $LocalZip -PathType Leaf)) {
+    Fail "本地安装包不存在或不是文件：$LocalZip"
+}
+if ($LocalZip) {
     Info "使用本地安装包：$LocalZip"
 } else {
     # 通过 releases/latest 的重定向拿最新 tag（不依赖 API，无速率限制）

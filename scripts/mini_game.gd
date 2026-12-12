@@ -25,8 +25,9 @@ var elapsed=0.0
 var playing=false
 var particles: Array=[]
 var restart: Button
-func _ready():
+func _init():
  title="小凛身边的星片";size=Vector2i(DESIGN);borderless=true;transparent=true;transparent_bg=true;unresizable=true;always_on_top=true;transient=false
+func _ready():
  content_scale_size=Vector2i(DESIGN);content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS;content_scale_aspect=Window.CONTENT_SCALE_ASPECT_KEEP
  stage=MemoryStage.new();stage.game=self;stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);stage.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(stage)
  status=Label.new();status.position=Vector2(4,2);status.add_theme_font_size_override("font_size",13);status.add_theme_color_override("font_color",Color("dff6ff"));add_child(status)

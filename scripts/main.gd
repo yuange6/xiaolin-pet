@@ -93,7 +93,7 @@ func _ready():
    var exists=FileAccess.file_exists("res://personality/"+name);print("PACKAGE_PERSONALITY "+name+" "+str(exists));valid=valid and exists
   for name in ["greetings","happiness","sadness","boredom","sleep","exercise","eating","working","slacking","affection","curiosity","complaints","random_thoughts"]:
    valid=valid and FileAccess.file_exists("res://personality/local_dialogue/"+name+".json")
-  for outfit in [""]+Catalog.OUTFITS.map(func(item):return item.id):
+  for outfit in [""]+Catalog.all_items().map(func(item):return item.id):
    var prefix="res://assets/life_actions/"+("default" if outfit=="" else outfit)
    var path=prefix+("_full" if ResourceLoader.exists(prefix+"_full.png") else "_daily")
    var exists=ResourceLoader.exists(path+".png") and FileAccess.file_exists(path+".qc.json");print("PACKAGE_ACTION_ART "+str(outfit)+" "+str(exists));valid=valid and exists
@@ -270,7 +270,7 @@ func _process(dt: float):
    var change=Save.maybe_change_outfit(Time.get_unix_time_from_system(),int(date.month),int(date.hour))
    if change.changed: pet.change("groom",2.5);pet_reward_sparkle=1.8
   Emotion.tick(Save.data.emotion,minf(dt,.2),Save.data,pet.state in ["sit","sleep","hover"],Save.data.quiet)
-  view.pose=pet.frame_info();view.pet_state="think" if is_instance_valid(bubble) and bubble.visible and bubble.busy else pet.state;view.appearance=Save.data.wear;view.body_variant=body_variant();view.body_weight=float(Save.data.pet.body_weight);view.face=pet.direction;view.emotion=Emotion.tag(Save.data.emotion);view.dragging=pet_drag;view.tilt=drag_tilt;view.landing=pet.landing_time;view.sparkle=pet_reward_sparkle;view.dizziness=float(Save.data.pet.dizziness)
+  view.pose=pet.frame_info();view.pet_state="think" if is_instance_valid(bubble) and bubble.visible and bubble.busy else "talk" if is_instance_valid(bubble) and bubble.visible and not bubble.paused and bubble.shown<bubble.full_reply.length() else pet.state;view.appearance=Save.data.wear;view.body_variant=body_variant();view.body_weight=float(Save.data.pet.body_weight);view.face=pet.direction;view.emotion=Emotion.tag(Save.data.emotion);view.dragging=pet_drag;view.tilt=drag_tilt;view.landing=pet.landing_time;view.sparkle=pet_reward_sparkle;view.dizziness=float(Save.data.pet.dizziness)
  queue_redraw()
  if "--capture" in OS.get_cmdline_user_args() and time>5 and not screen_shot:
   screen_shot=true

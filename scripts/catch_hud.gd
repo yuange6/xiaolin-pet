@@ -11,8 +11,9 @@ var elapsed=0.0
 var canvas: Control
 var heading: Label
 var hint: Label
-func _ready():
+func _init():
  title="冰晶接球";size=Vector2i(300,114);borderless=true;transparent=true;transparent_bg=true;unresizable=true;always_on_top=true;transient=false;unfocusable=true
+func _ready():
  canvas=CatchCanvas.new();canvas.hud=self;canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);add_child(canvas)
  heading=Label.new();heading.text="冰晶接球";heading.position=Vector2(16,10);heading.add_theme_font_size_override("font_size",18);canvas.add_child(heading)
  hint=Label.new();hint.position=Vector2(16,39);hint.add_theme_font_size_override("font_size",13);hint.modulate=Color("b6d9e9");canvas.add_child(hint)

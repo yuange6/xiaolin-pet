@@ -11,12 +11,15 @@ const OUTFITS=[
  {"id":"winter","name":"冬雪绒装","file":"winter","kind":"outfit","season":"winter","style":"cozy","hair":"双麻花辫"},
  {"id":"velvet","name":"月夜丝绒礼服","file":"velvet","kind":"outfit","season":"","style":"elegant","hair":"低侧马尾"},
  {"id":"noir","name":"黑金轻熟装","file":"noir","kind":"outfit","season":"autumn","style":"cool","hair":"齐肩短发"}]
+const HIDDEN_OUTFITS=[
+ {"id":"secret_fengguan","name":"凤冠霞帔","kind":"outfit","style":"elegant"},
+ {"id":"secret_moonlaurel","name":"月桂霜华","kind":"outfit","style":"elegant"}]
 # Accessories are authored into the outfit art, never composited over a pose.
 const ACCESSORIES=[
  {"id":"crystal_detail","name":"冰晶发饰","outfit":"spring","outfits":["spring"],"description":"清透的小冰晶，与发辫和耳侧线条融为一体。"},
  {"id":"scarf_detail","name":"冰蓝围巾","outfit":"winter","outfits":["winter"],"description":"柔软的冰蓝围巾，随衣领和姿势一起变化。"},
  {"id":"star_detail","name":"星辉胸针","outfit":"sailor","outfits":["sailor"],"description":"小巧的银蓝星形胸针，直接别在服装原画上。"}]
-static func all_items() -> Array:return OUTFITS
+static func all_items() -> Array:return OUTFITS+HIDDEN_OUTFITS
 static func detail(id: String) -> Dictionary:
  for entry in ACCESSORIES:
   if entry.id==id:return entry

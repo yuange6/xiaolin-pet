@@ -23,8 +23,9 @@ var full_reply=""
 var shown=0.0
 var paused=false
 var idle=0.0
+func _init():
+ title="和小凛说话";size=Vector2i(320,330);borderless=true;unresizable=true;always_on_top=true;transient=false;transparent=true;transparent_bg=true
 func _ready():
- title="和小凛说话";size=Vector2i(320,330);borderless=true;unresizable=true;always_on_top=true;transient=false
  var panel=PanelContainer.new();panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);add_child(panel)
  var background=StyleBoxFlat.new();background.bg_color=Color("102b40");background.border_color=Color("78b6cb");background.set_border_width_all(1);background.set_corner_radius_all(14);background.set_content_margin_all(12);panel.add_theme_stylebox_override("panel",background)
  var box=VBoxContainer.new();box.add_theme_constant_override("separation",8);panel.add_child(box)

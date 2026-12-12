@@ -5,8 +5,9 @@ var page=""
 var box: VBoxContainer
 var scroll: ScrollContainer
 var heading: Label
-func _ready():
+func _init():
  title="小凛身边";size=Vector2i(320,356);borderless=true;transparent=true;transparent_bg=true;unresizable=true;always_on_top=true;transient=false
+func _ready():
  content_scale_size=Vector2i(320,356);content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS;content_scale_aspect=Window.CONTENT_SCALE_ASPECT_KEEP
  var skin=StyleBoxFlat.new();skin.bg_color=Color("102b40f5");skin.border_color=Color("78b6cb");skin.set_border_width_all(1);skin.set_corner_radius_all(15);skin.set_content_margin_all(12)
  var panel=PanelContainer.new();panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);panel.add_theme_stylebox_override("panel",skin);add_child(panel)
