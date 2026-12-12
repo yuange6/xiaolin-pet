@@ -1,3 +1,4 @@
 @echo off
+chcp 65001 >nul
 cd /d "%~dp0"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Æô¶¯Ğ¡Áİ.ps1" -Preview
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0å¯åŠ¨å°å‡›.ps1" -Preview
