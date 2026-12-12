@@ -21,6 +21,7 @@ func _ready():
  actor.frames=frames;actor.pet_state="sprint" if running else "read";board.add_child(actor);actor.set_process(false)
  actor.animation.blend=1
  for i in range(6):
+  actor.stride_phase=i/6.0
   actor.state_clock=.01+i*.085 if running else 5.08+i*.15
   actor.queue_redraw()
   await RenderingServer.frame_post_draw

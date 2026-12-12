@@ -3,6 +3,10 @@ var failures=0
 var backdrop=Window.new()
 var app
 var probes=0
+var bg=ColorRect.new()
+var invalid_samples=0
+func distance_rgb(a: Color,b: Color) -> float:
+ return absf(a.r-b.r)+absf(a.g-b.g)+absf(a.b-b.b)
 func verify(ok,label):
  print(label," ",ok)
  if not ok:failures+=1
@@ -17,14 +21,24 @@ func corners(win):
  for x in [0,img.get_width()-1]:
   for y in [0,img.get_height()-1]:
    if img.get_pixel(x,y).a>.01:ok=false
- var sample=DisplayServer.screen_get_pixel(backdrop.position+Vector2i(10,10))
- var center=DisplayServer.screen_get_pixel(win.position+win.size/2)
- var composited=sample.g>sample.r+.1 and center!=sample
- for x in [0,win.size.x-1]:
-  for y in [0,win.size.y-1]:
-   var c=DisplayServer.screen_get_pixel(win.position+Vector2i(x,y))
-   if absf(c.r-sample.r)+absf(c.g-sample.g)+absf(c.b-sample.b)>.08:composited=false
- verify(ok and composited,win.title+" alpha="+str(ok)+" composite="+str(composited))
+ var composited=true
+ var calibrated=true
+ for color in [Color("1d6049"),Color("843542")]:
+  bg.color=color
+  await RenderingServer.frame_post_draw
+  await get_tree().create_timer(.15).timeout
+  var sample=DisplayServer.screen_get_pixel(backdrop.position+Vector2i(10,10))
+  var center=DisplayServer.screen_get_pixel(win.position+win.size/2)
+  if distance_rgb(sample,color)>.10:
+   calibrated=false
+   print("CALIBRATION expected=",color," observed=",sample)
+  if distance_rgb(center,sample)<.08:composited=false
+  for x in [0,win.size.x-1]:
+   for y in [0,win.size.y-1]:
+    var c=DisplayServer.screen_get_pixel(win.position+Vector2i(x,y))
+    if distance_rgb(c,sample)>.08:composited=false
+ if not calibrated:invalid_samples+=1
+ verify(ok and calibrated and composited,win.title+" alpha="+str(ok)+" calibrated="+str(calibrated)+" composite="+str(composited))
  app.set_process(true)
 func _ready():call_deferred("run")
 func run():
@@ -39,7 +53,6 @@ func run():
  backdrop.size=Vector2i(440,440)
  backdrop.position=DisplayServer.screen_get_usable_rect().get_center()-Vector2i(220,220)
  add_child(backdrop)
- var bg=ColorRect.new()
  bg.color=Color("1d6049");bg.size=Vector2(440,440);backdrop.add_child(bg)
  backdrop.show()
  app.interactions.settings()
@@ -83,5 +96,6 @@ func run():
  app.queue_free()
  await get_tree().process_frame
  Save.data=old;Save.write_save()
+ print("INVALID_SAMPLES ",invalid_samples)
  print("NATIVE_FAILURES ",failures)
  get_tree().quit(int(failures>0))

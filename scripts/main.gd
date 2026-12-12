@@ -81,6 +81,7 @@ var activity_state=""
 var activity_seconds=0.0
 var reflection_poll=60.0
 var last_greeting=-1
+var travel_speed=0.0
 var recall_count=0
 var unanswered=0
 var snooze_until=0.0
@@ -100,7 +101,7 @@ func _ready():
    var prefix="res://assets/life_actions/"+("default" if outfit=="" else outfit)
    var path=prefix+("_full" if ResourceLoader.exists(prefix+"_full.png") else "_daily")
    var exists=ResourceLoader.exists(path+".png") and FileAccess.file_exists(path+".qc.json");print("PACKAGE_ACTION_ART "+str(outfit)+" "+str(exists));valid=valid and exists
-  for action in ["blink","talk","drink","eat","jump","wake","walk","wave","rest","tired","catch","read","run"]:
+  for action in ["blink","talk","drink","eat","jump","wake","walk","wave","rest","tired","catch","read","run","mint_walk","mint_walk_left","mint_run","mint_left"]:
    var path="res://assets/life_actions/sequence_"+action
    var ok=ResourceLoader.exists(path+".png") and FileAccess.file_exists(path+".qc.json")
    if ok:
@@ -108,6 +109,10 @@ func _ready():
     ok=info is Dictionary and info.get("cells",[]).size()==6
    print("PACKAGE_SEQUENCE ",action," ",ok)
    valid=valid and ok
+  valid=valid and FileAccess.file_exists("res://assets/life_actions/gait_offsets.json")
+  for group in range(3):
+   var path="res://assets/life_actions/left_%d"%group
+   valid=valid and ResourceLoader.exists(path+".png") and FileAccess.file_exists(path+".qc.json")
   print("PACKAGE_VERIFY "+str(valid));get_tree().quit(0 if valid else 1);return
  font=load("res://assets/font.ttc")
  for r in range(COUNTS.size()):
@@ -119,10 +124,40 @@ func _ready():
  world=World.new();add_child(world);world.activity.connect(world_event);world.restore(Save.data.props,root.theme)
  get_tree().auto_accept_quit=false; get_window().close_requested.connect(on_close_requested)
  get_window().files_dropped.connect(on_files_dropped)
+ if "--isolated-check" in OS.get_cmdline_user_args():
+  call_deferred("check_installed_client")
  if "--overview" in OS.get_cmdline_user_args(): pet_overview()
  if OS.has_feature("editor") and "--wardrobe-test" in OS.get_cmdline_user_args():
   Save.data.owned=Catalog.all_items().map(func(item):return item.id); Save.data.wear.outfit="autumn"; Save.equip("maple_beret"); Save.equip("amber_scarf"); wardrobe()
   if "--clothes-test" in OS.get_cmdline_user_args(): wardrobe_kind="outfits";wardrobe()
+func check_installed_client():
+ var nonce=OS.get_environment("XIAOLIN_TEST_NONCE")
+ var port=int(OS.get_environment("XIAOLIN_TEST_PORT"))
+ if nonce.length()!=32 or port<1024 or port>65535 or not OS.get_user_data_dir().contains("xiaolin-check-"):
+  get_tree().quit(2);return
+ stop_helper()
+ Save.data.energy=95;Save.data.pet.fatigue=0
+ pet.change("idle",5);pet_action(33)
+ await get_tree().create_timer(.5).timeout
+ var entered=world.game and world.objects.ball.visible
+ open_bubble()
+ await get_tree().create_timer(.25).timeout
+ var cleaned=entered and not world.game and not world.objects.ball.enabled and not world.objects.ball.visible and not catch_hud.visible
+ print("CHECK_TOY ",cleaned)
+ bubble.bridge_port=port
+ bubble.input.text=nonce+" cancel";bubble.send()
+ await get_tree().create_timer(1).timeout
+ bubble.cancel()
+ await get_tree().create_timer(.7).timeout
+ bubble.input.text=nonce+" check";bubble.send()
+ for i in range(850):
+  if not bubble.busy:break
+  await get_tree().create_timer(.1).timeout
+ var ok=cleaned and bubble.visible and bubble.output.text.contains("小凛在线") and Save.data.usage.cancelled==1 and Save.data.usage.failures==0 and Save.data.usage.requests==2
+ print("CHECK_CHAT ",ok," tokens=",Save.data.usage.tokens," failures=",Save.data.usage.failures)
+ bubble.dismiss()
+ if ok:print("CHECK_OK")
+ get_tree().quit(0 if ok else 1)
 func style(color: Color,border=Color("3c617a"),radius=14) -> StyleBoxFlat:
  var s=StyleBoxFlat.new(); s.bg_color=color; s.border_color=border; s.set_border_width_all(1); s.set_corner_radius_all(radius)
  s.content_margin_left=16; s.content_margin_right=16; s.content_margin_top=12; s.content_margin_bottom=12; return s
@@ -283,7 +318,7 @@ func _process(dt: float):
    var change=Save.maybe_change_outfit(Time.get_unix_time_from_system(),int(date.month),int(date.hour))
    if change.changed: Save.record_event("outfit",{"name":Catalog.name_of(Save.data.wear.outfit)});pet.change("groom",2.5);pet_reward_sparkle=1.8
   Emotion.tick(Save.data.emotion,minf(dt,.2),Save.data,pet.state in ["sit","sleep","hover"],Save.data.quiet)
-  view.pose=pet.frame_info();view.pet_state="think" if is_instance_valid(bubble) and bubble.visible and bubble.busy else "talk" if is_instance_valid(bubble) and bubble.visible and not bubble.paused and bubble.shown<bubble.full_reply.length() else "catch_ball" if pet.state=="play" and is_instance_valid(world) and world.last_toy=="ball" and world.waiting_for_throw and world.game else pet.state;view.appearance=Save.data.wear;view.body_variant=body_variant();view.body_weight=float(Save.data.pet.body_weight);view.face=pet.direction;view.emotion=Emotion.tag(Save.data.emotion);view.dragging=pet_drag;view.tilt=drag_tilt;view.landing=pet.landing_time;view.sparkle=pet_reward_sparkle;view.dizziness=float(Save.data.pet.dizziness)
+  view.pose=pet.frame_info();view.pet_state="think" if is_instance_valid(bubble) and bubble.visible and bubble.busy else "talk" if is_instance_valid(bubble) and bubble.visible and not bubble.paused and bubble.shown<bubble.full_reply.length() else "catch_ball" if pet.state=="play" and is_instance_valid(world) and world.last_toy=="ball" and world.waiting_for_throw and world.game else pet.state;view.appearance=Save.data.wear;view.body_variant=body_variant();view.body_weight=float(Save.data.pet.body_weight);view.travel_speed=travel_speed;view.face=signi(int(pet.velocity.x)) if absf(pet.velocity.x)>5 else pet.direction;view.emotion=Emotion.tag(Save.data.emotion);view.dragging=pet_drag;view.tilt=drag_tilt;view.landing=pet.landing_time;view.sparkle=pet_reward_sparkle;view.dizziness=float(Save.data.pet.dizziness)
  queue_redraw()
  if "--capture" in OS.get_cmdline_user_args() and time>5 and not screen_shot:
   screen_shot=true
@@ -552,7 +587,11 @@ func update_desktop(dt: float):
   if probe_fullscreen:mini_game.finish();mini_game.hide()
   else:mini_game.follow(pet.pos,pet.scale_factor,pet.current_area)
  var previous_state=pet.state
+ var before_move=pet.pos
  pet.tick(dt,screen_areas(),pet_platforms,Vector2(DisplayServer.mouse_get_position()),Save.data,options)
+ travel_speed=absf(pet.velocity.x)/maxf(.1,pet.scale_factor)
+ if pet.state in ["float","follow"]:
+  travel_speed=minf(140,before_move.distance_to(pet.pos)/maxf(.001,dt*pet.scale_factor))
  if is_instance_valid(world) and world.target=="" and pet.state!=previous_state and pet.state in ["sleep","work","read","write","computer","stretch"] and not pet.manual_sleep:
   var kind={"sleep":"bed","work":"desk","read":"book","write":"desk","computer":"computer","stretch":"mat"}[pet.state]
   if world.objects.has(kind) and world.objects[kind].enabled and Save.data.life.autonomy:world.visit(kind,pet)

@@ -1,0 +1,58 @@
+{
+  "cells": [
+    {
+      "packed_bounds": [
+        87,
+        14,
+        337,
+        436
+      ],
+      "digest": "3ee438aa3acaa7d76bdd4806d7c55fa626439c389c9c0a30f01ba83b84727b8f"
+    },
+    {
+      "packed_bounds": [
+        574,
+        14,
+        311,
+        451
+      ],
+      "digest": "37118c0a33d5259bf2eff03aa6da08dcafddb483d970ee164c2c51330f461dc8"
+    },
+    {
+      "packed_bounds": [
+        1069,
+        14,
+        304,
+        405
+      ],
+      "digest": "567cd90e332a538e2d7b2c0a054c5b098b749a0f467a595346630cdcd5a61dae"
+    },
+    {
+      "packed_bounds": [
+        88,
+        526,
+        334,
+        450
+      ],
+      "digest": "96fa3e841c57d84ca5bcee9b428e706b557efbe0d6e100fc437a678afee0e763"
+    },
+    {
+      "packed_bounds": [
+        576,
+        528,
+        309,
+        452
+      ],
+      "digest": "80ed5b15a376a1ce8eae093ca27cb5629a10fa2d1de0c61ff4ce2f9e7e8ebcf3"
+    },
+    {
+      "packed_bounds": [
+        1069,
+        527,
+        305,
+        396
+      ],
+      "digest": "686714604109f3617ebf41035e97066b0f3a9bdb1f652763714bd0761f8014b5"
+    }
+  ]
+}

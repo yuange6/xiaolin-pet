@@ -1,0 +1,57 @@
+extends Node2D
+const View=preload("res://scripts/pet_view.gd")
+const Catalog=preload("res://scripts/catalog.gd")
+const COUNTS=[6,8,8,4,5,8,6,6,6,8,8]
+
+func _ready():
+ var weight_mode="--weight" in OS.get_cmdline_user_args()
+ var frames=[]
+ for row in range(COUNTS.size()):
+  var items=[]
+  for i in range(COUNTS[row]): items.append(load("res://assets/character/%d_%d.png"%[row,i]))
+  frames.append(items)
+ var board=SubViewport.new()
+ board.size=Vector2i(216*5,252*6)
+ board.transparent_bg=true
+ board.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+ add_child(board)
+ var outfits=[""]+Catalog.all_items().map(func(item):return item.id)
+ var actors=[]
+ var failures=0
+ board.size=Vector2i(432*4,252*4)
+ for i in range(outfits.size()):
+  for side in [-1,1]:
+   var v=View.new()
+   v.frames=frames;v.appearance.outfit=outfits[i];v.face=side;v.pet_state="sprint"
+   v.position=Vector2((i%4)*432+(216 if side>0 else 0),int(i/4)*252)
+   board.add_child(v);v.set_process(false);v.animation.blend=1;actors.append(v)
+ for action in ["walk","sprint"]:
+  for phase in range(24):
+   for v in actors:
+    v.pet_state=action;v.stride_phase=phase/24.0;v.prepare_sprite();v.queue_redraw()
+    var rect=v.current_sprite.rect
+    if v.current_sprite.flip or not Rect2(0,0,216,252).encloses(rect):failures+=1
+   for i in range(outfits.size()):
+    if actors[2*i].current_sprite.texture==actors[2*i+1].current_sprite.texture:failures+=1
+   await RenderingServer.frame_post_draw
+   var img=board.get_texture().get_image()
+   img.save_png("user://audit-%s-%02d.png"%[action,phase])
+   for i in range(outfits.size()):
+    for side in range(2):
+     var sub=img.get_region(Rect2i((i%4)*432+216*side,int(i/4)*252,216,252))
+     if sub.get_used_rect().size.y<80:failures+=1
+ for v in actors:
+  v.pet_state="drag";v.dragging=true;v._process(.05)
+  var held=v.current_sprite.texture
+  v.face=-v.face;v.pose.y=3;v._process(.12)
+  if held!=v.current_sprite.texture:failures+=1
+  v.pet_state="idle";v.dragging=false;v._process(.02)
+  if v.animation.blend!=1:failures+=1
+  v.pet_state="walk";v.travel_speed=0;v._process(.1)
+  var phase_before=v.stride_phase
+  v._process(.2)
+  if v.stride_phase!=phase_before:failures+=1
+  v.travel_speed=78;v._process(.25)
+  if not is_equal_approx(v.stride_phase,.25):failures+=1
+ print("GAIT_RESULT 14 outfits, 2 directions, 2 gaits, 24 phases, drag and release errors=",failures)
+ get_tree().quit(int(failures>0))

@@ -9,6 +9,50 @@ var current_sprite={}
 var animation_key=""
 var origin=Vector2.ZERO
 var state_clock=0.0
+var travel_speed=-1.0
+var stride_phase=0.0
+const TRAVEL=["walk","jog","sprint","hurdle","circuit","flee","shelter","follow","float"]
+const LEFT_ROWS=["knit","stars","sakura","sailor","spring","summer","autumn","winter","velvet","noir","secret_fengguan","secret_moonlaurel"]
+var stride_sets={}
+static var gait_offsets=JSON.parse_string(FileAccess.get_file_as_string("res://assets/life_actions/gait_offsets.json"))
+func gait_frames(id: String,left: bool,walk: bool) -> Dictionary:
+ var key=id+str(left)+str(walk)
+ if stride_sets.has(key):return stride_sets[key]
+ var poses=[]
+ if id=="":
+  poses=frames[2 if left else 1]
+ elif id=="mint":
+  var seq=("mint_walk_left" if left else "mint_walk") if walk else ("mint_left" if left else "mint_run")
+  for i in range(6):poses.append(sequence_frame(seq,i))
+ elif left:
+  var row=LEFT_ROWS.find(id)
+  var path="res://assets/life_actions/left_%d.png"%int(row/4)
+  if not sheets.has(path):sheets[path]=load(path)
+  var sheet=sheets[path]
+  for i in range(4):poses.append(prepared_frame(sheet,path,4*(row%4)+i,4,sheet.get_size()/4.0,"left:"+path))
+ else:
+  for i in range(4):poses.append(outfit_frame(id,4+i))
+ var extent=Vector2.ZERO
+ for tex in poses:extent=extent.max(tex.get_size())
+ var fit=minf(190.0/extent.x,(198.0 if id=="" else 176.0 if id=="mint" else 187.0)/extent.y)
+ var offset_key=("default" if id=="" else id)+("_l" if left else "_r")+("_walk" if walk else "_run")
+ stride_sets[key]={"offsets":gait_offsets[offset_key],"poses":poses,"extent":extent,"fit":fit}
+ return stride_sets[key]
+func gait_sprite(id: String):
+ var walk=pet_state in ["walk","shelter","follow"]
+ var gait=gait_frames(id,face<0,walk)
+ var frame=int(stride_phase*gait.poses.size())%gait.poses.size()
+ var tex=gait.poses[frame]
+ var size=tex.get_size()*gait.fit
+ var top=246-size.y
+ var x=108-size.x*.5
+ if id=="" or (id=="mint" and not walk):top=246-gait.extent.y*gait.fit
+ if id=="mint":
+  # Align the forehead rather than the animated tail or extended shoes.
+  var anchors=([.33,.29,.29,.34,.29,.29] if face<0 else [.75,.69,.68,.74,.72,.68]) if walk else ([.20,.16,.15,.20,.16,.15] if face<0 else [.74,.78,.70,.74,.79,.70])
+  x=clampf(108+face*24-size.x*anchors[frame],8,208-size.x)
+ x=clampf(x+float(gait.offsets[frame]),8,208-size.x)
+ current_sprite={"texture":tex,"rect":Rect2(Vector2(x,top),size),"flip":false,"gait_frame":frame}
 const Catalog=preload("res://scripts/catalog.gd")
 var frames: Array=[]
 var appearance={"outfit":"","head":"","neck":"","brooch":""}
@@ -82,6 +126,12 @@ func _process(dt):
  if key!=animation_key:
   previous_sprite=current_sprite.duplicate();animation_key=key;state_clock=0
  animation.advance(key,dt)
+ if dragging or pet_state=="drag" or pet_state in TRAVEL or previous_sprite.has("gait_frame") or previous_sprite.has("held"):
+  previous_sprite={};animation.blend=1
+ if pet_state in TRAVEL and not dragging:
+  var rate=travel_speed if travel_speed>=0 else (68.0 if pet_state=="walk" else 165.0)
+  stride_phase=fposmod(stride_phase+dt*rate/(78.0 if pet_state=="walk" else 98.0),1.0)
+ else:stride_phase=0.0
  prepare_sprite()
  var offset=Vector2.ZERO;var angle=0.0
  if pet_state in ["work","read","write","computer","think"]:offset.y=sin(elapsed*2)*.6
@@ -150,9 +200,6 @@ func life_frame(id: String,index: int) -> AtlasTexture:
  var texture=sheets[key];var cell=texture.get_size()/Vector2(4,3)
  return prepared_frame(texture,path,index,4,cell,key)
 const SEQUENCES={
- "jog":["run",.115,true],
- "sprint":["run",.085,true],
- "flee":["run",.085,true],
  "read":["read",.15,true],
  "talk": ["talk", .11, true],
  "drink": ["drink", .48, false],
@@ -162,7 +209,6 @@ const SEQUENCES={
  "lie": ["rest", .50, false],
  "greet": ["wave", .20, false],
  "catch_ball": ["catch", .16, false],
- "walk": ["walk", .17, true],
  "feed": ["eat", .40, false],
  "jumping": ["jump", .25, true],
 }
@@ -176,14 +222,20 @@ func sequence_frame(name: String,index: int) -> AtlasTexture:
  return prepared_frame(texture,path,index,3,texture.get_size()/Vector2(3,2),key)
 func prepare_sprite():
  if frames.is_empty():return
- var id=str(appearance.get("outfit",""));var running=pet_state in ["walk","jog","sprint","hurdle","circuit","float","follow","drag","flee","shelter"]
+ var id=str(appearance.get("outfit",""));var running=pet_state in TRAVEL
+ if running and not dragging and (id=="" or id=="mint" or id in LEFT_ROWS):
+  var variant=body_variant
+  body_variant="normal"
+  gait_sprite(id)
+  body_variant=variant
+  return
  var texture: Texture2D
  var reference: Texture2D
  var previous_variant=body_variant;body_variant="normal"
  var daily={"read":0,"work":1,"write":1,"computer":2,"wash":3,"drink":4,"yawn":5,"wake":6,"lie":7,"rope":8,"aerobic":9,"roll":10,"sleepy":11,"slack":0,"caught":6}
  if daily.has(pet_state):texture=life_frame(id,int(daily[pet_state]))
  if id!="" and not Catalog.item(id).is_empty():
-  var index=4+(pose.y%4) if running else 3 if pet_state in ["sleep","sleepy"] else 2 if pet_state in ["hover","sit","work","read","write","computer","slack","drink","lie","icon_watch","dizzy","winded"] else 1 if pet_state in ["pet","soothe","feed","greet","ear","play","paw","caught"] or emotion=="joy" else 0
+  var index=3 if pet_state in ["sleep","sleepy"] else 2 if pet_state in ["hover","sit","work","read","write","computer","slack","drink","lie","icon_watch","dizzy","winded"] else 1 if pet_state in ["pet","soothe","feed","greet","ear","play","paw","caught"] or emotion=="joy" else 0
   var extra=-1
   if not running:
    if pet_state=="sulk" or (pet_state=="idle" and emotion=="anger"):extra=1
@@ -197,8 +249,7 @@ func prepare_sprite():
   if pet_state=="talk":
    texture=outfit_frame(id,1 if int(state_clock*4)%4 in [1,2] else 0)
   if id=="mint":
-   if pet_state in ["jog","sprint","flee"]:texture=full_frame(id,28 if int(state_clock*9)%2==0 else 6)
-   elif pet_state=="greet":texture=full_frame(id,29 if int(state_clock*5)%2==0 else 15)
+   if pet_state=="greet":texture=full_frame(id,29 if int(state_clock*5)%2==0 else 15)
    elif pet_state=="sit":texture=full_frame(id,30)
   if texture==null:texture=extra_frame(id,extra) if extra>=0 else outfit_frame(id,index)
   reference=outfit_frame(id,0)
@@ -207,6 +258,7 @@ func prepare_sprite():
   if texture==null:texture=frames[pose.x][pose.y]
   reference=full_frame("",0)
   if reference==null:reference=frames[0][0]
+ if dragging or pet_state=="drag":texture=reference
  body_variant=previous_variant
  if id.is_empty() and not dragging:
   var sequence=SEQUENCES.get(pet_state,[])
@@ -224,12 +276,10 @@ func prepare_sprite():
  var envelope=full_envelope(id).max(reference.get_size()).max(texture.get_size())
  var factor=minf(200.0/envelope.y,190.0/envelope.x)
  if id=="" and pet_state=="read" and not dragging:factor=176.0/470.0
- var running_sequence=id.is_empty() and not dragging and pet_state in ["jog","sprint","flee"]
- if running_sequence:factor=196.0/476.0
  var size=texture.get_size()*factor
  var bob=sin(elapsed*2)*1.1 if pet_state in ["sleep","hover","icon_watch","lie"] else sin(elapsed*4)*1.5 if pet_state=="drink" else 0.0
- if running_sequence:bob=-maxf(0,476-texture.get_height())*factor
- current_sprite={"texture":texture,"rect":Rect2(Vector2(108-size.x/2,248-size.y+bob),size),"flip":running and face<0}
+ current_sprite={"texture":texture,"rect":Rect2(Vector2(108-size.x/2,248-size.y+bob),size),"flip":false}
+ if dragging or pet_state=="drag":current_sprite.held=true
 
 func warp_point(point: Vector2) -> Vector2:
  var strength=clampf((body_weight-50)/30,-1,1)

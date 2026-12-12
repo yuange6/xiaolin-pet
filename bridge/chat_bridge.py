@@ -462,7 +462,62 @@ def self_test(online=False):
     return 0
 
 
+def check_client(online=False):
+    """Exercise only the paired packaged client, using a fresh save."""
+    import tempfile
+    import secrets
+    global PORT, model_stream
+    exe = Path(sys.executable).with_name("XiaolinPet.exe")
+    if not getattr(sys,"frozen",False) or not exe.is_file():
+        raise RuntimeError("Install both binaries together")
+    original = model_stream
+    nonce = secrets.token_hex(16)
+    started = threading.Event()
+    aborted = threading.Event()
+    issued = threading.Lock()
+    def controlled(messages,cancel):
+        question = messages[-1]["content"]
+        if question == nonce+" cancel":
+            started.set()
+            if cancel.wait(8):aborted.set()
+            return
+        if question != nonce+" check" or not aborted.is_set() or not issued.acquire(False):
+            raise ValueError("unexpected diagnostic request")
+        if online:
+            # Exclude local profile, conversation and system files from the online probe.
+            yield from original([{"role":"user","content":'只输出 JSON，reply 字段内容为“小凛在线”，action 为空字符串。'}], cancel)
+        else:
+            yield '{"reply":"小凛'
+            time.sleep(.12)
+            yield '在线","action":""}'
+    model_stream=controlled
+    with tempfile.TemporaryDirectory(prefix="xiaolin-check-") as folder, ThreadingHTTPServer((HOST,0),Handler) as server:
+        PORT=server.server_port
+        worker=threading.Thread(target=server.serve_forever,daemon=True)
+        worker.start()
+        try:
+            env=os.environ.copy()
+            env.pop("DEEPSEEK_API_KEY",None)
+            env.update(APPDATA=folder,LOCALAPPDATA=folder,XIAOLIN_TEST_NONCE=nonce,XIAOLIN_TEST_PORT=str(PORT))
+            log=Path(folder)/"test.log"
+            client=subprocess.Popen([str(exe),"--log-file",str(log),"--","--isolated-check"],env=env,creationflags=subprocess.CREATE_NO_WINDOW)
+            code=client.wait(timeout=110)
+            lines=log.read_text(encoding="utf-8",errors="replace").splitlines()
+            for line in lines:
+                if line.startswith("CHECK_"):print(line,flush=True)
+            valid=(code==0 and started.is_set() and aborted.is_set() and issued.locked()
+                   and "CHECK_OK" in lines and not any("ERROR:" in x for x in lines))
+        finally:
+            server.shutdown()
+            worker.join(3)
+            model_stream=original
+    print("CLIENT_CHECK",valid,"pending",len(STREAM_SESSIONS))
+    return 0 if valid and not STREAM_SESSIONS else 1
+
+
 def main():
+    if "--client-check" in sys.argv:
+        sys.exit(check_client("--online" in sys.argv))
     if "--self-test" in sys.argv:
         sys.exit(self_test("--online" in sys.argv))
     if "--setup" in sys.argv:
