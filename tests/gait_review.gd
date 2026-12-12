@@ -16,8 +16,13 @@ func _ready():
  board.render_target_update_mode=SubViewport.UPDATE_ALWAYS
  add_child(board)
  var outfits=[""]+Catalog.all_items().map(func(item):return item.id)
+ var strip=Image.create(1296,504,false,Image.FORMAT_RGBA8)
  var actors=[]
  var failures=0
+ for k in range(12):
+  var t=k/12.0
+  if not is_equal_approx(View.Runner.arm_angle(t)+View.Runner.arm_angle(t+.5),-.32):failures+=1
+  if t<=.36 and not is_equal_approx(View.Runner.foot(t).x+t*View.Runner.STRIDE,View.Runner.foot(0).x):failures+=1
  board.size=Vector2i(432*4,252*4)
  for i in range(outfits.size()):
   for side in [-1,1]:
@@ -33,10 +38,13 @@ func _ready():
     var rect=v.current_sprite.rect
     if v.current_sprite.flip!=(action=="sprint" and v.face<0) or not Rect2(0,0,216,252).encloses(rect):failures+=1
    for i in range(outfits.size()):
+    if action=="sprint" and not "--raw" in OS.get_cmdline_user_args() and View.Runner.IDS[actors[2*i].current_sprite.runner]!=outfits[i]:failures+=1
     var l=actors[2*i].current_sprite;var r=actors[2*i+1].current_sprite
-    if action=="sprint" and (l.rect!=r.rect or l.texture.region!=r.texture.region or l.texture.atlas!=r.texture.atlas):failures+=1
+    if action=="sprint" and (l.rect!=r.rect or l.get("runner")!=r.get("runner") or l.gait_frame!=r.gait_frame):failures+=1
    await RenderingServer.frame_post_draw
    var img=board.get_texture().get_image()
+   if action=="sprint" and phase%2==0:
+    strip.blit_rect(img,Rect2i(1512,252,216,252),Vector2i(int(phase/2)%6*216,int(phase/12)*252))
    img.save_png("user://audit-%s-%02d.png"%[action,phase])
    for i in range(outfits.size()):
     for side in range(2):
@@ -57,5 +65,6 @@ func _ready():
   if v.stride_phase!=phase_before:failures+=1
   v.travel_speed=78;v._process(.25)
   if not is_equal_approx(v.stride_phase,.25):failures+=1
+ strip.save_png("user://summer-cycle.png")
  print("GAIT_RESULT 14 outfits, 2 directions, 2 gaits, 24 phases, drag and release errors=",failures)
  get_tree().quit(int(failures>0))

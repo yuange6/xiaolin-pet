@@ -41,10 +41,14 @@ func gait_frames(id: String,left: bool,walk: bool) -> Dictionary:
  var offset_key=("default" if id=="" else id)+("_l" if left else "_r")+("_walk" if walk else "_run")
  stride_sets[key]={"offsets":gait_offsets[offset_key],"poses":poses,"extent":extent,"fit":fit}
  return stride_sets[key]
+const Runner=preload("res://scripts/runner.gd")
 func gait_sprite(id: String):
  var walk=not dragging and pet_state in ["walk","shelter","follow"]
  if not "--raw" in OS.get_cmdline_user_args():
-  var path="res://assets/life_actions/cycle_%s_%s.png"%["sprint" if not walk and id=="mint" else "walk","default" if id=="" else id]
+  if not walk:
+   current_sprite=Runner.sprite(id,stride_phase,face)
+   return
+  var path="res://assets/life_actions/cycle_walk_%s.png"%["default" if id=="" else id]
   if ResourceLoader.exists(path):
    # Select clear foot contacts instead of mixing two shoe silhouettes.
    var tick=int(stride_phase*12)%12
@@ -67,12 +71,9 @@ func gait_sprite(id: String):
     tile.atlas=sheets[path];tile.region=Rect2(cell+box.position,box.size)
     regions[key]={"texture":tile,"rect":box,"flip":false,"gait_frame":leg}
    current_sprite=regions[key].duplicate()
-   current_sprite.flip=not walk and face<0
+   current_sprite.flip=false
    current_sprite.gait_frame=phase
-   if walk:current_sprite.rect.position.y-=1.25*(1.0-cos(phase*TAU/12.0))
-   if not walk and id!="mint":
-    var lift=2.5*(1.0-cos(phase*TAU/12.0))
-    current_sprite.rect.position.y-=lift
+   current_sprite.rect.position.y-=1.25*(1.0-cos(phase*TAU/12.0))
    return
  var gait=gait_frames(id,walk and face<0,walk)
  var frame=int(stride_phase*gait.poses.size())%gait.poses.size()
@@ -170,7 +171,7 @@ func _process(dt):
   stride_phase=fposmod(held_clock*.85,1.0) if not was_held else fposmod(stride_phase+dt*lerpf(.85,1.48,pace),1.0)
  elif pet_state in TRAVEL:
   var rate=travel_speed if travel_speed>=0 else (68.0 if pet_state=="walk" else 165.0)
-  stride_phase=fposmod(stride_phase+dt*rate/(78.0 if pet_state=="walk" else 98.0),1.0)
+  stride_phase=fposmod(stride_phase+dt*rate/(78.0 if pet_state=="walk" else Runner.STRIDE),1.0)
  else:stride_phase=0.0
  was_held=dragging
  prepare_sprite()
@@ -340,6 +341,9 @@ func warp_point(point: Vector2) -> Vector2:
  return point
 func draw_sprite(sprite: Dictionary,alpha=1.0):
  if sprite.is_empty() or alpha<=0:return
+ if sprite.has("runner"):
+  Runner.draw(self,sprite,alpha)
+  return
  var texture=sprite.texture;var rect: Rect2=sprite.rect;rect.position.y=snappedf(rect.position.y,.5);var flipped=bool(sprite.flip)
  var shift=Vector2.ZERO
  draw_set_transform(Vector2(216,0) if flipped else Vector2.ZERO,0,Vector2(-1,1) if flipped else Vector2.ONE)
