@@ -336,7 +336,7 @@ func _process(dt: float):
    var change=Save.maybe_change_outfit(Time.get_unix_time_from_system(),int(date.month),int(date.hour))
    if change.changed: Save.record_event("outfit",{"name":Catalog.name_of(Save.data.wear.outfit)});pet.change("groom",2.5);pet_reward_sparkle=1.8
   Emotion.tick(Save.data.emotion,minf(dt,.2),Save.data,pet.state in ["sit","sleep","hover"],Save.data.quiet)
-  view.pose=pet.frame_info();view.pet_state="groom" if pet_drag and touch_brush else "think" if is_instance_valid(bubble) and bubble.visible and bubble.busy else "talk" if is_instance_valid(bubble) and bubble.visible and not bubble.paused and bubble.shown<bubble.full_reply.length() else "catch_ball" if pet.state=="play" and is_instance_valid(world) and world.last_toy=="ball" and world.waiting_for_throw and world.game else pet.state;view.appearance=Save.data.wear;view.body_variant=body_variant();view.body_weight=float(Save.data.pet.body_weight);view.travel_speed=travel_speed;view.face=signi(int(pet.velocity.x)) if absf(pet.velocity.x)>5 else pet.direction;view.emotion=Emotion.tag(Save.data.emotion);view.dragging=drag_moved;view.tilt=drag_tilt;view.landing=pet.landing_time;view.sparkle=pet_reward_sparkle;view.dizziness=float(Save.data.pet.dizziness)
+  view.pose=pet.frame_info();view.pet_state="drag" if drag_moved else "groom" if pet_drag and touch_brush else "think" if is_instance_valid(bubble) and bubble.visible and bubble.busy else "talk" if is_instance_valid(bubble) and bubble.visible and not bubble.paused and bubble.shown<bubble.full_reply.length() else "catch_ball" if pet.state=="play" and is_instance_valid(world) and world.last_toy=="ball" and world.waiting_for_throw and world.game else pet.state;view.appearance=Save.data.wear;view.body_variant=body_variant();view.body_weight=float(Save.data.pet.body_weight);view.travel_speed=drag_velocity.length()/pet.scale_factor if drag_moved else travel_speed;view.face=signi(int(pet.velocity.x)) if absf(pet.velocity.x)>5 else pet.direction;view.emotion=Emotion.tag(Save.data.emotion);view.dragging=drag_moved;view.tilt=drag_tilt;view.landing=pet.landing_time;view.sparkle=pet_reward_sparkle;view.dizziness=float(Save.data.pet.dizziness)
  queue_redraw()
  if "--capture" in OS.get_cmdline_user_args() and time>5 and not screen_shot:
   screen_shot=true
@@ -359,7 +359,7 @@ func setup_pet():
  for pair in [[23,"和小凛聊天"],[0,"身边的小日常"],[34,"吃点什么"],[20,"换件衣服"],[31,"玩具与小物"],[32,"一起运动"]]:pet_menu.add_item(pair[1],pair[0])
  var play_menu=PopupMenu.new();play_menu.name="Play";play_menu.theme=root.theme;pet_menu.add_child(play_menu);play_menu.add_item("冰晶接球",33);play_menu.add_item("霜星翻牌",35);play_menu.id_pressed.connect(pet_action);pet_menu.add_submenu_item("一起玩","Play")
  pet_menu.add_separator()
- for pair in [[5,"叫她过来"],[4,"睡觉 / 唤醒"],[14,"专注 25 分钟"],[21,"回忆与日记"],[22,"身边的设置"]]:pet_menu.add_item(pair[1],pair[0])
+ for pair in [[5,"叫她过来"],[4,"睡觉 / 唤醒"],[14,"专注 25 分钟"],[21,"回忆与日记"],[15,"桌宠大小"],[22,"身边的设置"]]:pet_menu.add_item(pair[1],pair[0])
  pet_menu.add_separator();pet_menu.add_item("退出并保存",30)
  pet_menu.id_pressed.connect(pet_action)
  pet_menu.about_to_popup.connect(sync_pet_menu)
@@ -370,7 +370,21 @@ func setup_pet():
    if not get_window().visible: get_window().show()
    if _button==MOUSE_BUTTON_LEFT and mode=="desktop": pet_action(0)
   )
+func set_pet_size(value: float):
+ if pet_drag or not is_finite(value):return
+ var foot=pet.pos+Vector2(108,248)*pet.scale_factor
+ var area=pet.area_for(foot,screen_areas())
+ pet.scale_factor=clampf(snappedf(value,.05),.5,2.0)
+ var size=Vector2(216,252)*pet.scale_factor
+ pet.pos=foot-Vector2(108,248)*pet.scale_factor
+ pet.pos.x=clampf(pet.pos.x,area.position.x,maxf(area.position.x,area.end.x-size.x))
+ pet.pos.y=clampf(pet.pos.y,area.position.y,maxf(area.position.y,area.end.y-size.y))
+ if DisplayServer.get_name()!="headless":
+  get_window().size=Vector2i(size.round());get_window().position=Vector2i(pet.pos.round())
+ pet_mask_key="";update_pet_mask()
+ Save.data.pet.scale=pet.scale_factor
 func sync_pet_menu():
+ pet_menu.set_item_text(pet_menu.get_item_index(15),"桌宠大小  %d%%"%roundi(pet.scale_factor*100))
  pet_menu.set_item_text(pet_menu.get_item_index(4),"唤醒小凛" if pet.state=="sleep" else "让小凛睡觉")
  pet_menu.set_item_text(pet_menu.get_item_index(14),"取消专注" if float(Save.data.pet.focus_end)>Time.get_unix_time_from_system() else "专注 25 分钟")
 func screen_areas() -> Array:
@@ -384,12 +398,12 @@ func desktop():
  if mode=="desktop": return
  if mode!="home" or ui_ever_opened:
   saved_window_position=get_window().position
- Engine.max_fps=30
+ Engine.max_fps=20
  Save.write_save(); clear_content(); mode="desktop"; root.hide(); view.show()
  var win=get_window()
  if DisplayServer.get_name()!="headless":
   win.mode=Window.MODE_WINDOWED; win.borderless=true; win.transparent=true; win.transparent_bg=true; win.always_on_top=true; win.unresizable=true
-  win.content_scale_size=Vector2i(216,252); win.size=Vector2i(Vector2(216,252)*pet.scale_factor)
+  win.content_scale_size=Vector2i(216,252); win.size=Vector2i((Vector2(216,252)*pet.scale_factor).round())
  get_viewport().transparent_bg=true
  if not pet_initialized:
   pet.scale_factor=float(Save.data.pet.scale)
@@ -406,7 +420,7 @@ func desktop():
  else:
   # A window used as a perch may have moved while a game was open.
   pet.support_id=""; pet.grounded=false; pet.velocity=Vector2.ZERO
- if DisplayServer.get_name()!="headless": win.size=Vector2i(Vector2(216,252)*pet.scale_factor); win.position=Vector2i(pet.pos)
+ if DisplayServer.get_name()!="headless": win.size=Vector2i((Vector2(216,252)*pet.scale_factor).round()); win.position=Vector2i(pet.pos)
  pet_mask_key=""; start_helper(); toast_timer=0; get_window().show()
 func leave_desktop():
  interactions.overview()
@@ -422,13 +436,17 @@ func on_close_requested():
  else: quit_pet()
 func desktop_input(event):
  if event is InputEventMouseButton:
+  if event.ctrl_pressed and event.pressed and not pet_drag and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+   set_pet_size(pet.scale_factor+(.05 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -.05))
+   save_pet_position()
+   return
   if event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:
    if pet_drag:release_pet_drag(true)
    pet_menu.position=DisplayServer.mouse_get_position(); pet_menu.popup()
   if event.button_index==MOUSE_BUTTON_LEFT:
    if event.pressed:
     if pet_drag:return
-    Engine.max_fps=60
+    Engine.max_fps=24
     touch_started=time;touch_brush=event.shift_pressed; touch_zone=zone_at(event.position); touch_double=event.double_click; drag_reversals=0; drag_last_sign=0; rough_window=time
     pet_drag=true; drag_started=Vector2(DisplayServer.mouse_get_position()); drag_previous_mouse=drag_started; drag_velocity=Vector2.ZERO; drag_tilt=0; drag_moved=false
     pet_drag_offset=DisplayServer.mouse_get_position()-get_window().position
@@ -523,10 +541,7 @@ func pet_action(id: int):
    if float(Save.data.pet.focus_end)>Time.get_unix_time_from_system(): Save.data.pet.focus_end=0; pet_say("专注已取消。",true)
    else: Save.data.pet.focus_end=Time.get_unix_time_from_system()+25*60; pet.change("sit",6); pet_say("一起专注25分钟，我不打扰你。",true)
    Save.write_save()
-  15:
-   var old=pet.scale_factor; pet.scale_factor=1.0 if old<.9 else 1.25 if old<1.1 else .75
-   pet.pos.y+=(old-pet.scale_factor)*248
-   get_window().size=Vector2i(Vector2(216,252)*pet.scale_factor); pet_mask_key=""; save_pet_position()
+  15:interactions.size_page()
   16: pet.reset_position(screen_areas()); get_window().position=Vector2i(pet.pos); save_pet_position(); pet_say("在这里！找到我啦。",true)
   17:
    pet.reset_position(screen_areas()); pet.change("sit",10); get_window().position=Vector2i(pet.pos); pet_say("我在角落陪你。",true)
@@ -581,28 +596,39 @@ func update_probe(dt: float):
   pet_say(greeting)
  previous_idle=probe_idle
  probe_fullscreen=bool(parsed.get("fullscreen",false)); probe_work=parsed.get("foreground",{}) if parsed.get("foreground",{}) is Dictionary else {}
+func move_held_pet(mouse: Vector2,dt: float):
+ if not pet_drag or touch_brush:return
+ var areas=screen_areas(); var area=pet.area_for(mouse,areas)
+ if not start_drag_if_needed(mouse):return
+ body.drag(Save.data,mouse-drag_previous_mouse,dt)
+ var change_x=mouse.x-drag_previous_mouse.x
+ if absf(change_x)>4:
+  var dir=int(signf(change_x))
+  if time-rough_window>2: drag_reversals=0; rough_window=time
+  if drag_last_sign!=0 and drag_last_sign!=dir and absf(change_x)/maxf(dt,.001)>800: drag_reversals+=1
+  drag_last_sign=dir
+ pet.drag_motion(mouse-drag_previous_mouse,dt)
+ drag_velocity=drag_velocity.lerp((mouse-drag_previous_mouse)/maxf(dt,.001),.35); drag_previous_mouse=mouse
+ drag_tilt=lerpf(drag_tilt,clampf(-drag_velocity.x/4800,-.13,.13),1.0-exp(-dt*12))
+ pet.pos=mouse-Vector2(pet_drag_offset); pet.pos.x=clampf(pet.pos.x,area.position.x-50*pet.scale_factor,area.end.x-160*pet.scale_factor); pet.pos.y=clampf(pet.pos.y,area.position.y,maxf(area.position.y,area.end.y-248*pet.scale_factor))
+ get_window().position=Vector2i(pet.pos); return
+func desktop_fps() -> int:
+ if probe_fullscreen:return 5
+ if pet_drag or (is_instance_valid(mini_game) and mini_game.visible) or (is_instance_valid(world) and world.game):return 24
+ if pet.state in ["walk","follow","shelter","float"]:return 20
+ if not pet.grounded or pet.state in ["jog","sprint","hurdle","circuit","flee","play"]:return 24
+ if pet.state=="sleep":return 8
+ return 16
 func update_desktop(dt: float):
- Engine.max_fps=5 if probe_fullscreen else 60 if pet_drag or (is_instance_valid(mini_game) and mini_game.visible) or (is_instance_valid(world) and world.game) else 60 if pet.state in ["walk","jog","sprint","hurdle","circuit","float","follow","flee","play","shelter"] or not pet.grounded else 12 if pet.state=="sleep" else 20
+ Engine.max_fps=desktop_fps()
  if pet_drag:
   # Poll the button as well, since a release can occur outside the moving window.
   if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): release_pet_drag()
   else:
    if touch_brush:
     return
-   var mouse=Vector2(DisplayServer.mouse_get_position()); var areas=screen_areas(); var area=pet.area_for(mouse,areas)
-   if not start_drag_if_needed(mouse):return
-   body.drag(Save.data,mouse-drag_previous_mouse,dt)
-   var change_x=mouse.x-drag_previous_mouse.x
-   if absf(change_x)>4:
-    var dir=int(signf(change_x))
-    if time-rough_window>2: drag_reversals=0; rough_window=time
-    if drag_last_sign!=0 and drag_last_sign!=dir and absf(change_x)/maxf(dt,.001)>800: drag_reversals+=1
-    drag_last_sign=dir
-   pet.drag_motion(mouse-drag_previous_mouse,dt)
-   drag_velocity=drag_velocity.lerp((mouse-drag_previous_mouse)/maxf(dt,.001),.35); drag_previous_mouse=mouse
-   drag_tilt=lerpf(drag_tilt,clampf(-drag_velocity.x/12000,-.035,.035),.3)
-   pet.pos=mouse-Vector2(pet_drag_offset); pet.pos.x=clampf(pet.pos.x,area.position.x-50*pet.scale_factor,area.end.x-160*pet.scale_factor); pet.pos.y=clampf(pet.pos.y,area.position.y,area.end.y-70*pet.scale_factor)
-   get_window().position=Vector2i(pet.pos); return
+   move_held_pet(Vector2(DisplayServer.mouse_get_position()),dt)
+   return
  update_probe(dt)
  var now=Time.get_unix_time_from_system()
  if probe_ok and probe_idle<60 and not probe_fullscreen:continuous_work+=dt
@@ -621,7 +647,7 @@ func update_desktop(dt: float):
  var previous_state=pet.state
  var before_move=pet.pos
  pet.tick(dt,screen_areas(),pet_platforms,Vector2(DisplayServer.mouse_get_position()),Save.data,options)
- travel_speed=absf(pet.velocity.x)/maxf(.1,pet.scale_factor)
+ travel_speed=minf(190,absf(pet.pos.x-before_move.x)/maxf(.001,dt*pet.scale_factor))
  if pet.state in ["float","follow"]:
   travel_speed=minf(140,before_move.distance_to(pet.pos)/maxf(.001,dt*pet.scale_factor))
  if is_instance_valid(world) and world.target=="" and pet.state!=previous_state and pet.state in ["sleep","work","read","write","computer","stretch"] and not pet.manual_sleep:

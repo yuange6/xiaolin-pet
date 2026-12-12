@@ -19,6 +19,15 @@ func run():
  for i in range(app.pet_menu.item_count):
   if app.pet_menu.get_item_text(i).contains("工作"):work_entry=true
  check(not work_entry and app.pet_menu.item_count<=16,"右键入口简短且没有工作助手")
+ app.pet_action(15)
+ var control=app.interactions.panel.box.get_children().filter(func(c):return c is HSlider)[0]
+ for percent in [50,85,125,175,200,100]:
+  control.value=percent
+  check(is_equal_approx(app.pet.scale_factor,percent*.01) and is_equal_approx(Save.sanitize(Save.data).pet.scale,percent*.01),"缩放保存 "+str(percent))
+ app.interactions.hide()
+ for pair in [["walk",20],["jog",24],["sprint",24],["idle",16],["sleep",8]]:
+  app.pet.grounded=true;app.pet.state=pair[0];check(app.desktop_fps()==pair[1],"帧率 "+pair[0])
+ app.pet.change("idle",2)
  for id in [0,20,21,22,31,32,34]:
   app.pet_action(id);await get_tree().process_frame
   check(app.mode=="desktop" and app.view.visible and not app.root.visible and app.get_window().size==original_size,"入口 %d 保留原桌宠和窗口尺寸"%id)

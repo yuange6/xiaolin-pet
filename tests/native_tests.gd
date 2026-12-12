@@ -74,6 +74,43 @@ func run():
  var retained=app.start_drag_if_needed(app.drag_started)
  app.release_pet_drag()
  verify(started and retained and not app.drag_moved and not app.pet.grounded and app.pet.state!="drag","return-to-origin drag")
+ var size_ok=true
+ app.pet_action(15)
+ var slider=app.interactions.panel.box.get_children().filter(func(c):return c is HSlider)[0]
+ for pct in [50,75,105,150,200,100]:
+  slider.value=pct
+  await RenderingServer.frame_post_draw
+  var target=Vector2i((Vector2(216,252)*pct*.01).round())
+  size_ok=size_ok and app.get_window().size==target and is_equal_approx(Save.read_file(Save.PATH).pet.scale,pct*.01)
+ verify(size_ok,"actual window size and saved scale")
+ app.interactions.hide()
+ var desk=DisplayServer.screen_get_usable_rect()
+ app.get_window().position=desk.get_center()-Vector2i(108,126)
+ app.pet.pos=Vector2(app.get_window().position)
+ app.desktop_input(press)
+ app.drag_started=Vector2(desk.get_center());app.drag_previous_mouse=app.drag_started
+ app.pet_drag_offset=Vector2i(108,126)
+ app.view.set_process(false)
+ var poses={}
+ var directions={}
+ var visible_frames=true
+ for step in range(30):
+  var displacement=10*(step+1 if step<10 else 19-step if step<20 else -1)
+  app.move_held_pet(app.drag_started+Vector2(displacement,0),1.0/24)
+  app.view.face=app.pet.direction;app.view.pet_state=app.pet.state;app.view.dragging=app.drag_moved
+  app.view.tilt=app.drag_tilt;app.view.travel_speed=app.drag_velocity.length()
+  app.view._process(1.0/24)
+  await RenderingServer.frame_post_draw
+  poses[app.view.current_sprite.get("gait_frame",-1)]=true
+  directions[app.view.face]=true
+  visible_frames=visible_frames and get_window().get_texture().get_image().get_used_rect().size.y>85
+ verify(poses.size()>=10 and directions.size()==2 and visible_frames,"drag in both directions and hold: "+str(poses.size())+" poses")
+ app.release_pet_drag()
+ app.view.set_process(true)
+ # Leave the center of the screen unobstructed for the two-color compositor probe.
+ app.pet.pos=Vector2(desk.end)-Vector2(218,254)
+ app.pet.velocity=Vector2.ZERO
+ app.get_window().position=Vector2i(app.pet.pos)
  app.set_process(true)
  backdrop.borderless=true
  backdrop.always_on_top=true

@@ -86,7 +86,7 @@ func sanitize(old: Dictionary) -> Dictionary:
  d.life=Life.clean(d.life)
  # Existing body weight becomes the baseline of the new energy ledger.
  if not old.has("life"): d.life.energy_balance=(float(p.body_weight)-50)/float(Life.settings().weight_per_energy)
- d.pet=p; d.pet.scale=clampf(numeric(p.scale,1),.75,1.5)
+ d.pet=p; d.pet.scale=clampf(numeric(p.scale,1),.5,2.0)
  for key in ["position","favorite_spot"]:
   if p[key].size()!=2 or not (p[key][0] is float or p[key][0] is int) or not (p[key][1] is float or p[key][1] is int): p[key]=[]
  if p.tastes.size()!=3: p.tastes=[0,0,0]

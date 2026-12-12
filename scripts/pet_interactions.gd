@@ -20,6 +20,7 @@ func begin(page: String,caption: String):
 func tick():
  if not visible():return
  if app.probe_fullscreen or app.pet_drag:hide();return
+ if panel.page=="size":return
  if panel.page=="settings" and is_instance_valid(hotkey_status):
   hotkey_status.text="快捷键已关闭" if not Save.data.chat_settings.global_hotkey else "正在连接桌面…" if not app.probe_ok else "快捷键已就绪" if app.hotkey_available else "快捷键不可用，可能已被占用。可右键打开聊天。"
  panel.follow(app.pet.pos,app.pet.scale_factor,app.pet.current_area)
@@ -157,6 +158,26 @@ func growth():
  for key in Save.data.growth.traits:panel.line(str({"curiosity":"好奇","playful":"爱玩","lazy":"偶尔偷懒","friendly":"亲近"}.get(key,key))+"倾向 %d%%"%roundi(Save.data.growth.traits[key]*100))
  var traces=Save.data.growth.trace.duplicate();traces.reverse()
  for trace in traces:panel.line(str(trace.day)+" · "+str(trace.get("reason","")),13)
+func size_page():
+ begin("size","桌宠大小")
+ panel.follow(app.pet.pos,app.pet.scale_factor,app.pet.current_area)
+ var label=panel.line("当前大小 %d%%"%roundi(app.pet.scale_factor*100))
+ var slider=HSlider.new()
+ slider.min_value=50;slider.max_value=200;slider.step=5;slider.value=roundi(app.pet.scale_factor*100)
+ slider.custom_minimum_size=Vector2(0,36);slider.tick_count=7;panel.box.add_child(slider)
+ slider.value_changed.connect(func(percent):
+  app.set_pet_size(percent/100.0)
+  label.text="当前大小 %d%%"%int(percent)
+  if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):app.save_pet_position()
+ )
+ slider.drag_ended.connect(func(changed):
+  if changed:app.save_pet_position()
+ )
+ var presets=panel.grid()
+ for percent in [50,75,100,125,150,200]:
+  panel.action("默认 100%" if percent==100 else "%d%%"%percent,func():slider.value=percent;app.save_pet_position(),presets)
+ panel.line("也可以在小凛身上按住 Ctrl 滚动鼠标。",13)
+ panel.action("完成",func():app.save_pet_position();hide())
 func settings():
  begin("settings","安静而自在")
  var modes=panel.grid()
@@ -168,6 +189,7 @@ func settings():
  var hotkey=CheckBox.new();hotkey.text="聊天快捷键 Ctrl+Alt+L";hotkey.button_pressed=Save.data.chat_settings.global_hotkey;panel.box.add_child(hotkey);hotkey.toggled.connect(func(value):Save.data.chat_settings.global_hotkey=value;Save.write_save();app.stop_helper();app.start_helper())
  hotkey_status=panel.line("")
  panel.action("聊天用量与偏好",preferences)
+ panel.action("桌宠大小",size_page)
  panel.action("运行详情",diagnostics)
  for pair in [["气泡收起秒数，0 为常驻","auto_hide",0,600],["主动交流最短间隔（秒）","proactive_cooldown",60,7200],["自主探索间隔（秒）","explore_interval",30,7200],["自主运动间隔（秒）","exercise_interval",120,7200],["免打扰开始小时","quiet_start",0,23],["免打扰结束小时","quiet_end",0,23]]:
   panel.line(pair[0],13);var spin=SpinBox.new();spin.min_value=pair[2];spin.max_value=pair[3];spin.step=1;spin.value=Save.data.chat_settings[pair[1]];panel.box.add_child(spin);spin.value_changed.connect(func(value):Save.data.chat_settings[pair[1]]=value;Save.write_save())
