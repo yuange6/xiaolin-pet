@@ -55,14 +55,25 @@ func run():
   click.button_index=MOUSE_BUTTON_LEFT;click.position=Vector2(108,132)
   for down in [true,false]:
    click.pressed=down
+   var before=[app.pet.state,app.pet.remaining,app.pet.state_time,app.pet.velocity]
    app.desktop_input(click)
-   app.view.dragging=app.pet_drag;app.view.pet_state=app.pet.state;app.view.pose=app.pet.frame_info()
+   if down:
+    clicks_ok=clicks_ok and not app.start_drag_if_needed(app.drag_started+Vector2(4,1))
+    clicks_ok=clicks_ok and before==[app.pet.state,app.pet.remaining,app.pet.state_time,app.pet.velocity]
+   app.view.dragging=app.drag_moved;app.view.pet_state=app.pet.state;app.view.pose=app.pet.frame_info()
    app.view._process(.025)
    app.update_pet_mask()
    await RenderingServer.frame_post_draw
    clicks_ok=clicks_ok and app.view.visible and get_window().get_texture().get_image().get_used_rect().size.y>85
   clicks_ok=clicks_ok and app.pet.grounded and app.pet.support_id=="test_platform"
  verify(clicks_ok,"12 clicks preserve support and visible frames")
+ var press=InputEventMouseButton.new()
+ press.button_index=MOUSE_BUTTON_LEFT;press.pressed=true
+ app.desktop_input(press)
+ var started=app.start_drag_if_needed(app.drag_started+Vector2(9,0))
+ var retained=app.start_drag_if_needed(app.drag_started)
+ app.release_pet_drag()
+ verify(started and retained and not app.drag_moved and not app.pet.grounded and app.pet.state!="drag","return-to-origin drag")
  app.set_process(true)
  backdrop.borderless=true
  backdrop.always_on_top=true

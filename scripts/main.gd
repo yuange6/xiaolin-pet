@@ -31,7 +31,7 @@ var time=0.0
 var pet_drag=false
 var pet_drag_offset=Vector2i.ZERO
 var drag_started=Vector2.ZERO
-var drag_original_state="idle"
+var drag_moved=false
 var drag_velocity=Vector2.ZERO
 var drag_tilt=0.0
 var drag_previous_mouse=Vector2.ZERO
@@ -91,7 +91,7 @@ var pending_feed_mtime=0
 func _ready():
  if "--verify-package" in OS.get_cmdline_user_args() or "--verify-package" in OS.get_cmdline_args():
   var valid=true
-  for path in ["res://config/life.json","res://personality/identity.md","res://personality/character_traits.json","res://personality/local_dialogue/greetings.json","res://scripts/window_probe.ps1","res://bridge/recycle.ps1"]:
+  for path in ["res://assets/life_actions/cycle_bounds.json","res://config/life.json","res://personality/identity.md","res://personality/character_traits.json","res://personality/local_dialogue/greetings.json","res://scripts/window_probe.ps1","res://bridge/recycle.ps1"]:
    var exists=FileAccess.file_exists(path);print("PACKAGE_RESOURCE "+path+" "+str(exists));valid=valid and exists
   for name in ["identity.json","personality.json","speaking_style.json","preferences.json","core_values.md","speaking_style.md","boundaries.md","relationship_rules.md","world_view.md","self_awareness.md","user_relationship.md","interaction_rules.md","food_preferences.json","emotional_rules.json","behavior_preferences.json","interests.json","daily_habits.json","growth_rules.json","dialogue_examples.json"]:
    var exists=FileAccess.file_exists("res://personality/"+name);print("PACKAGE_PERSONALITY "+name+" "+str(exists));valid=valid and exists
@@ -320,7 +320,7 @@ func _process(dt: float):
    var change=Save.maybe_change_outfit(Time.get_unix_time_from_system(),int(date.month),int(date.hour))
    if change.changed: Save.record_event("outfit",{"name":Catalog.name_of(Save.data.wear.outfit)});pet.change("groom",2.5);pet_reward_sparkle=1.8
   Emotion.tick(Save.data.emotion,minf(dt,.2),Save.data,pet.state in ["sit","sleep","hover"],Save.data.quiet)
-  view.pose=pet.frame_info();view.pet_state="think" if is_instance_valid(bubble) and bubble.visible and bubble.busy else "talk" if is_instance_valid(bubble) and bubble.visible and not bubble.paused and bubble.shown<bubble.full_reply.length() else "catch_ball" if pet.state=="play" and is_instance_valid(world) and world.last_toy=="ball" and world.waiting_for_throw and world.game else pet.state;view.appearance=Save.data.wear;view.body_variant=body_variant();view.body_weight=float(Save.data.pet.body_weight);view.travel_speed=travel_speed;view.face=signi(int(pet.velocity.x)) if absf(pet.velocity.x)>5 else pet.direction;view.emotion=Emotion.tag(Save.data.emotion);view.dragging=pet_drag;view.tilt=drag_tilt;view.landing=pet.landing_time;view.sparkle=pet_reward_sparkle;view.dizziness=float(Save.data.pet.dizziness)
+  view.pose=pet.frame_info();view.pet_state="groom" if pet_drag and touch_brush else "think" if is_instance_valid(bubble) and bubble.visible and bubble.busy else "talk" if is_instance_valid(bubble) and bubble.visible and not bubble.paused and bubble.shown<bubble.full_reply.length() else "catch_ball" if pet.state=="play" and is_instance_valid(world) and world.last_toy=="ball" and world.waiting_for_throw and world.game else pet.state;view.appearance=Save.data.wear;view.body_variant=body_variant();view.body_weight=float(Save.data.pet.body_weight);view.travel_speed=travel_speed;view.face=signi(int(pet.velocity.x)) if absf(pet.velocity.x)>5 else pet.direction;view.emotion=Emotion.tag(Save.data.emotion);view.dragging=drag_moved;view.tilt=drag_tilt;view.landing=pet.landing_time;view.sparkle=pet_reward_sparkle;view.dizziness=float(Save.data.pet.dizziness)
  queue_redraw()
  if "--capture" in OS.get_cmdline_user_args() and time>5 and not screen_shot:
   screen_shot=true
@@ -407,27 +407,38 @@ func on_close_requested():
 func desktop_input(event):
  if event is InputEventMouseButton:
   if event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:
-   pet_drag=false; pet_menu.position=DisplayServer.mouse_get_position(); pet_menu.popup()
+   if pet_drag:release_pet_drag(true)
+   pet_menu.position=DisplayServer.mouse_get_position(); pet_menu.popup()
   if event.button_index==MOUSE_BUTTON_LEFT:
    if event.pressed:
+    if pet_drag:return
     Engine.max_fps=60
     touch_started=time;touch_brush=event.shift_pressed; touch_zone=zone_at(event.position); touch_double=event.double_click; drag_reversals=0; drag_last_sign=0; rough_window=time
-    pet_drag=true; drag_started=Vector2(DisplayServer.mouse_get_position()); drag_previous_mouse=drag_started; drag_velocity=Vector2.ZERO; drag_tilt=0; drag_original_state=pet.state
-    DisplayServer.window_set_mouse_passthrough(PackedVector2Array([Vector2.ZERO,Vector2(get_window().size.x,0),Vector2(get_window().size),Vector2(0,get_window().size.y)])); pet_mask_key="drag"
-    pet_drag_offset=DisplayServer.mouse_get_position()-get_window().position; pet.velocity=Vector2.ZERO; pet.change("drag",999)
+    pet_drag=true; drag_started=Vector2(DisplayServer.mouse_get_position()); drag_previous_mouse=drag_started; drag_velocity=Vector2.ZERO; drag_tilt=0; drag_moved=false
+    pet_drag_offset=DisplayServer.mouse_get_position()-get_window().position
    else: release_pet_drag()
  if event is InputEventKey and event.pressed and event.physical_keycode==KEY_ENTER:open_bubble()
  if event is InputEventKey and event.pressed and event.physical_keycode==KEY_ESCAPE:
   if is_instance_valid(bubble):bubble.dismiss()
   if pet_menu.visible: pet_menu.hide()
-func release_pet_drag():
+func start_drag_if_needed(mouse: Vector2) -> bool:
+ if drag_moved:return true
+ if touch_brush or mouse.distance_to(drag_started)<=6:return false
+ drag_moved=true
+ pet.velocity=Vector2.ZERO
+ pet.change("drag",999)
+ DisplayServer.window_set_mouse_passthrough(PackedVector2Array([Vector2.ZERO,Vector2(get_window().size.x,0),Vector2(get_window().size),Vector2(0,get_window().size.y)])); pet_mask_key="drag"
+ return true
+func release_pet_drag(cancelled=false):
  if not pet_drag: return
- pet_drag=false; var moved=Vector2(DisplayServer.mouse_get_position()).distance_to(drag_started)>6 and not touch_brush
- pet.pos=Vector2(get_window().position); pet.velocity=Vector2.ZERO
+ pet_drag=false
+ var moved=drag_moved
+ drag_moved=false
+ if not moved and cancelled:return
  if moved:
-  pet.support_id=""; pet.grounded=false
+  pet.pos=Vector2(get_window().position);pet.velocity=Vector2.ZERO
+  pet.support_id="";pet.grounded=false
  if not moved:
-  pet.state=drag_original_state
   perform_touch("brush" if touch_brush else "double" if touch_double else "hug" if time-touch_started>1.1 else touch_zone)
  else:
   pet.change("idle",8); pet.velocity=Vector2(clampf(drag_velocity.x*.2,-200,200),clampf(drag_velocity.y*.15,-130,180))
@@ -561,8 +572,9 @@ func update_desktop(dt: float):
   if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): release_pet_drag()
   else:
    if touch_brush:
-    pet.state="groom";pet.state_time+=dt;return
+    return
    var mouse=Vector2(DisplayServer.mouse_get_position()); var areas=screen_areas(); var area=pet.area_for(mouse,areas)
+   if not start_drag_if_needed(mouse):return
    body.drag(Save.data,mouse-drag_previous_mouse,dt)
    var change_x=mouse.x-drag_previous_mouse.x
    if absf(change_x)>4:
@@ -573,7 +585,6 @@ func update_desktop(dt: float):
    pet.drag_motion(mouse-drag_previous_mouse,dt)
    drag_velocity=drag_velocity.lerp((mouse-drag_previous_mouse)/maxf(dt,.001),.35); drag_previous_mouse=mouse
    drag_tilt=lerpf(drag_tilt,clampf(-drag_velocity.x/12000,-.035,.035),.3)
-   if mouse.distance_to(drag_started)<=6 and get_window().position==Vector2i(drag_started)-pet_drag_offset:return
    pet.pos=mouse-Vector2(pet_drag_offset); pet.pos.x=clampf(pet.pos.x,area.position.x-50*pet.scale_factor,area.end.x-160*pet.scale_factor); pet.pos.y=clampf(pet.pos.y,area.position.y,area.end.y-70*pet.scale_factor)
    get_window().position=Vector2i(pet.pos); return
  update_probe(dt)
@@ -617,7 +628,7 @@ func update_desktop(dt: float):
  pet_save_timer+=dt
  if pet_save_timer>=30: pet_save_timer=0; save_pet_position()
 func update_pet_mask():
- if DisplayServer.get_name()=="headless" or pet_drag:return
+ if DisplayServer.get_name()=="headless" or drag_moved:return
  var points=view.visible_polygon()
  var speech=time<pet_speech_until and not probe_fullscreen
  if speech:points.append_array(PackedVector2Array([Vector2(3,1),Vector2(213,1),Vector2(213,40),Vector2(3,40)]))

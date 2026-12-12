@@ -33,7 +33,7 @@ Windows AI 桌宠，基于 Godot 4.7.2。保留原有狐耳人物和十套服装
 本地安装包：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -LocalZip .\XiaolinPet-5.0.1-rc.3-Windows.zip
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -LocalZip .\XiaolinPet-5.0.1-rc.4-Windows.zip
 ```
 
 可附加 `-Startup` 创建开机快捷方式，或 `-NoLaunch` 只安装。隔离验证使用 `-InstallDir <测试目录> -NoShortcuts -NoLaunch`。

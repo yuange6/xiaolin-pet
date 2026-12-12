@@ -14,6 +14,7 @@ var stride_phase=0.0
 const TRAVEL=["walk","jog","sprint","hurdle","circuit","flee","shelter","follow","float"]
 const LEFT_ROWS=["knit","stars","sakura","sailor","spring","summer","autumn","winter","velvet","noir","secret_fengguan","secret_moonlaurel"]
 var stride_sets={}
+static var cycle_bounds=JSON.parse_string(FileAccess.get_file_as_string("res://assets/life_actions/cycle_bounds.json"))
 static var gait_offsets=JSON.parse_string(FileAccess.get_file_as_string("res://assets/life_actions/gait_offsets.json"))
 func gait_frames(id: String,left: bool,walk: bool) -> Dictionary:
  var key=id+str(left)+str(walk)
@@ -46,16 +47,14 @@ func gait_sprite(id: String):
    var phase=int(stride_phase*24)%24
    var slot=phase+(0 if face<0 else 24)
    var key=path+":"+str(slot)
-   if not sheets.has(path):
-    sheets[path]=load(path)
-    var pixels=sheets[path].get_image()
-    if pixels.is_compressed():pixels.decompress()
-    for i in range(48):
-     var cell=Vector2i(i%8,int(i/8))*Vector2i(216,252)
-     var box=pixels.get_region(Rect2i(cell,Vector2i(216,252))).get_used_rect()
-     var tile=AtlasTexture.new()
-     tile.atlas=sheets[path];tile.region=Rect2(cell+box.position,box.size)
-     regions[path+":"+str(i)]={"texture":tile,"rect":Rect2(box),"flip":false,"gait_frame":i%24}
+   if not regions.has(key):
+    if not sheets.has(path):sheets[path]=load(path)
+    var b=cycle_bounds[path.get_file()][slot]
+    var box=Rect2(b[0],b[1],b[2],b[3])
+    var cell=Vector2(slot%8,int(slot/8))*Vector2(216,252)
+    var tile=AtlasTexture.new()
+    tile.atlas=sheets[path];tile.region=Rect2(cell+box.position,box.size)
+    regions[key]={"texture":tile,"rect":box,"flip":false,"gait_frame":phase}
    current_sprite=regions[key].duplicate()
    if not walk and id!="mint":
     var lift=2.0*(1.0-cos(phase*TAU/12.0))
