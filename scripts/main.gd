@@ -89,7 +89,7 @@ var pending_feed_file=""
 var pending_feed_size=0
 var pending_feed_mtime=0
 func _ready():
- if "--verify-package" in OS.get_cmdline_user_args():
+ if "--verify-package" in OS.get_cmdline_user_args() or "--verify-package" in OS.get_cmdline_args():
   var valid=true
   for path in ["res://config/life.json","res://personality/identity.md","res://personality/character_traits.json","res://personality/local_dialogue/greetings.json","res://scripts/window_probe.ps1","res://bridge/recycle.ps1"]:
    var exists=FileAccess.file_exists(path);print("PACKAGE_RESOURCE "+path+" "+str(exists));valid=valid and exists
@@ -98,6 +98,8 @@ func _ready():
   for name in ["greetings","happiness","sadness","boredom","sleep","exercise","eating","working","slacking","affection","curiosity","complaints","random_thoughts"]:
    valid=valid and FileAccess.file_exists("res://personality/local_dialogue/"+name+".json")
   for outfit in [""]+Catalog.all_items().map(func(item):return item.id):
+   valid=valid and ResourceLoader.exists("res://assets/life_actions/cycle_walk_%s.png"%("default" if outfit=="" else outfit))
+   if outfit=="mint":valid=valid and ResourceLoader.exists("res://assets/life_actions/cycle_sprint_mint.png")
    var prefix="res://assets/life_actions/"+("default" if outfit=="" else outfit)
    var path=prefix+("_full" if ResourceLoader.exists(prefix+"_full.png") else "_daily")
    var exists=ResourceLoader.exists(path+".png") and FileAccess.file_exists(path+".qc.json");print("PACKAGE_ACTION_ART "+str(outfit)+" "+str(exists));valid=valid and exists
@@ -411,7 +413,7 @@ func desktop_input(event):
     Engine.max_fps=60
     touch_started=time;touch_brush=event.shift_pressed; touch_zone=zone_at(event.position); touch_double=event.double_click; drag_reversals=0; drag_last_sign=0; rough_window=time
     pet_drag=true; drag_started=Vector2(DisplayServer.mouse_get_position()); drag_previous_mouse=drag_started; drag_velocity=Vector2.ZERO; drag_tilt=0; drag_original_state=pet.state
-    DisplayServer.window_set_mouse_passthrough(PackedVector2Array()); pet_mask_key="drag"
+    DisplayServer.window_set_mouse_passthrough(PackedVector2Array([Vector2.ZERO,Vector2(get_window().size.x,0),Vector2(get_window().size),Vector2(0,get_window().size.y)])); pet_mask_key="drag"
     pet_drag_offset=DisplayServer.mouse_get_position()-get_window().position; pet.velocity=Vector2.ZERO; pet.change("drag",999)
    else: release_pet_drag()
  if event is InputEventKey and event.pressed and event.physical_keycode==KEY_ENTER:open_bubble()
@@ -421,7 +423,9 @@ func desktop_input(event):
 func release_pet_drag():
  if not pet_drag: return
  pet_drag=false; var moved=Vector2(DisplayServer.mouse_get_position()).distance_to(drag_started)>6 and not touch_brush
- pet.pos=Vector2(get_window().position); pet.velocity=Vector2.ZERO; pet.support_id=""; pet.grounded=false
+ pet.pos=Vector2(get_window().position); pet.velocity=Vector2.ZERO
+ if moved:
+  pet.support_id=""; pet.grounded=false
  if not moved:
   pet.state=drag_original_state
   perform_touch("brush" if touch_brush else "double" if touch_double else "hug" if time-touch_started>1.1 else touch_zone)
@@ -551,7 +555,7 @@ func update_probe(dt: float):
  previous_idle=probe_idle
  probe_fullscreen=bool(parsed.get("fullscreen",false)); probe_work=parsed.get("foreground",{}) if parsed.get("foreground",{}) is Dictionary else {}
 func update_desktop(dt: float):
- Engine.max_fps=5 if probe_fullscreen else 60 if pet_drag or (is_instance_valid(mini_game) and mini_game.visible) or (is_instance_valid(world) and world.game) else 30 if pet.state in ["walk","jog","sprint","float","follow","flee","play","shelter"] or not pet.grounded else 12 if pet.state=="sleep" else 20
+ Engine.max_fps=5 if probe_fullscreen else 60 if pet_drag or (is_instance_valid(mini_game) and mini_game.visible) or (is_instance_valid(world) and world.game) else 60 if pet.state in ["walk","jog","sprint","hurdle","circuit","float","follow","flee","play","shelter"] or not pet.grounded else 12 if pet.state=="sleep" else 20
  if pet_drag:
   # Poll the button as well, since a release can occur outside the moving window.
   if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): release_pet_drag()
@@ -569,6 +573,7 @@ func update_desktop(dt: float):
    pet.drag_motion(mouse-drag_previous_mouse,dt)
    drag_velocity=drag_velocity.lerp((mouse-drag_previous_mouse)/maxf(dt,.001),.35); drag_previous_mouse=mouse
    drag_tilt=lerpf(drag_tilt,clampf(-drag_velocity.x/12000,-.035,.035),.3)
+   if mouse.distance_to(drag_started)<=6 and get_window().position==Vector2i(drag_started)-pet_drag_offset:return
    pet.pos=mouse-Vector2(pet_drag_offset); pet.pos.x=clampf(pet.pos.x,area.position.x-50*pet.scale_factor,area.end.x-160*pet.scale_factor); pet.pos.y=clampf(pet.pos.y,area.position.y,area.end.y-70*pet.scale_factor)
    get_window().position=Vector2i(pet.pos); return
  update_probe(dt)

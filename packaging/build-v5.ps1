@@ -32,6 +32,7 @@ try {
  Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
  & git archive --format=zip "--output=$(Join-Path $OutputDir "XiaolinPet-$packageVersion-Source.zip")" HEAD
  if($LASTEXITCODE -ne 0){throw 'Source archive failed'}
- Get-ChildItem -LiteralPath $OutputDir -Filter '*.zip' | ForEach-Object {"$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"} | Set-Content -LiteralPath (Join-Path $OutputDir 'SHA256SUMS.txt') -Encoding utf8
+ $lines=Get-ChildItem -LiteralPath $OutputDir -Filter '*.zip' | ForEach-Object {"$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"}
+ [IO.File]::WriteAllText((Join-Path $OutputDir 'SHA256SUMS.txt'),(($lines -join "`n")+"`n"),[Text.UTF8Encoding]::new($false))
  Write-Output "PACKAGES_READY $OutputDir"
 } finally {Pop-Location}

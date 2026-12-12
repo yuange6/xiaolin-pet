@@ -29,6 +29,7 @@ func _ready():
   for phase in range(24):
    for v in actors:
     v.pet_state=action;v.stride_phase=phase/24.0;v.prepare_sprite();v.queue_redraw()
+    if not "--raw" in OS.get_cmdline_user_args() and v.current_sprite.gait_frame!=phase:failures+=1
     var rect=v.current_sprite.rect
     if v.current_sprite.flip or not Rect2(0,0,216,252).encloses(rect):failures+=1
    for i in range(outfits.size()):
@@ -45,6 +46,8 @@ func _ready():
   var held=v.current_sprite.texture
   v.face=-v.face;v.pose.y=3;v._process(.12)
   if held!=v.current_sprite.texture:failures+=1
+  v._process(.31)
+  if held==v.current_sprite.texture:failures+=1
   v.pet_state="idle";v.dragging=false;v._process(.02)
   if v.animation.blend!=1:failures+=1
   v.pet_state="walk";v.travel_speed=0;v._process(.1)

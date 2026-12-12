@@ -47,6 +47,23 @@ func run():
  app=load("res://main.tscn").instantiate()
  add_child(app)
  await get_tree().process_frame
+ var clicks_ok=true
+ app.set_process(false)
+ app.pet.grounded=true;app.pet.support_id="test_platform"
+ for i in range(12):
+  var click=InputEventMouseButton.new()
+  click.button_index=MOUSE_BUTTON_LEFT;click.position=Vector2(108,132)
+  for down in [true,false]:
+   click.pressed=down
+   app.desktop_input(click)
+   app.view.dragging=app.pet_drag;app.view.pet_state=app.pet.state;app.view.pose=app.pet.frame_info()
+   app.view._process(.025)
+   app.update_pet_mask()
+   await RenderingServer.frame_post_draw
+   clicks_ok=clicks_ok and app.view.visible and get_window().get_texture().get_image().get_used_rect().size.y>85
+  clicks_ok=clicks_ok and app.pet.grounded and app.pet.support_id=="test_platform"
+ verify(clicks_ok,"12 clicks preserve support and visible frames")
+ app.set_process(true)
  backdrop.borderless=true
  backdrop.always_on_top=true
  backdrop.unfocusable=true

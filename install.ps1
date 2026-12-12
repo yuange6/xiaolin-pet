@@ -11,6 +11,16 @@ $ProgressPreference = 'SilentlyContinue'
 $Repo       = 'yuange6/xiaolin-pet'
 $InstallDir = [IO.Path]::GetFullPath($InstallDir)
 
+function Compare-PetVersion([string]$Left,[string]$Right) {
+    $keys = foreach ($value in @($Left,$Right)) {
+        if ($value -notmatch '^(\d+\.\d+\.\d+)(?:-rc\.(\d+))?$') { throw "未知版本格式 $value" }
+        [pscustomobject]@{ Core=[version]$Matches[1]; Rank=if ($Matches[2]) { [long]$Matches[2] } else { [long]::MaxValue } }
+    }
+    $order=$keys[0].Core.CompareTo($keys[1].Core)
+    if ($order -ne 0) { return $order }
+    return $keys[0].Rank.CompareTo($keys[1].Rank)
+}
+
 function Info($m) { Write-Host "[小凛安装] $m" -ForegroundColor Cyan }
 function Ok($m)   { Write-Host "[小凛安装] $m" -ForegroundColor Green }
 function Fail($m) { throw $m }
@@ -60,9 +70,7 @@ if ($LocalZip) {
     if (Test-Path -LiteralPath $installedManifest) {
         try {
             $installedVersion = (Get-Content -LiteralPath $installedManifest -Raw | ConvertFrom-Json).version
-            $localNumber = [version](([string]$installedVersion -split '-')[0])
-            $remoteNumber = [version](($ver -split '-')[0])
-            if ($remoteNumber -lt $localNumber) { Ok "本机版本 $installedVersion 高于公开版本 $ver，保留当前安装。"; return }
+            if ((Compare-PetVersion $ver $installedVersion) -lt 0) { Ok "本机版本 $installedVersion 高于公开版本 $ver，保留当前安装。"; return }
         } catch { Fail '无法校验本机版本信息，停止自动覆盖。请使用明确选择的本地安装包。' }
     }
     $ZipName  = "XiaolinPet-$ver-Windows.zip"

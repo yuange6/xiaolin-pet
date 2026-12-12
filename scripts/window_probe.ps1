@@ -7,6 +7,11 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.InteropServices;
 public class FrostWindows {
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,System.Text.StringBuilder name,int length);
+ static bool Desktop(IntPtr h){
+  var name=new System.Text.StringBuilder(128);GetClassName(h,name,128);
+  return name.ToString()=="Progman"||name.ToString()=="WorkerW";
+ }
  public delegate bool EnumProc(IntPtr h, IntPtr p);
  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L,T,R,B; }
  [StructLayout(LayoutKind.Sequential)] public struct MonitorInfo { public int cb; public Rect monitor,work; public uint flags; }
@@ -49,7 +54,7 @@ public class FrostWindows {
   },IntPtr.Zero);
   Rect fg;IntPtr active=GetForegroundWindow();bool has=GetWindowRect(active,out fg);uint fgPid;GetWindowThreadProcessId(active,out fgPid);
   var monitor=new MonitorInfo();monitor.cb=Marshal.SizeOf(monitor);bool full=false;
-  if(has&&fgPid!=own&&GetMonitorInfo(MonitorFromWindow(active,2),ref monitor))
+  if(has&&fgPid!=own&&!Desktop(active)&&GetMonitorInfo(MonitorFromWindow(active,2),ref monitor))
    full=Math.Abs(fg.L-monitor.monitor.L)<=2&&Math.Abs(fg.T-monitor.monitor.T)<=2&&Math.Abs(fg.R-monitor.monitor.R)<=2&&Math.Abs(fg.B-monitor.monitor.B)<=2&&(GetWindowLong(active,-16)&0x00C00000)==0;
   var input=new LastInput();input.size=(uint)Marshal.SizeOf(input);GetLastInputInfo(ref input);
   double idle=unchecked((uint)Environment.TickCount-input.time)/1000.0;

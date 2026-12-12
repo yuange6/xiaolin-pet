@@ -1,6 +1,16 @@
-param([Parameter(Mandatory=$true)][string]$WorkDir)
+﻿param([Parameter(Mandatory=$true)][string]$WorkDir)
 $ErrorActionPreference='Stop'
 $project=Split-Path -Parent $PSScriptRoot
+$ast=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $project 'install.ps1'),[ref]$null,[ref]$null)
+$fn=$ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Compare-PetVersion'},$true)
+. ([scriptblock]::Create($fn.Extent.Text))
+$versions='5.0.0','5.0.1-rc.1','5.0.1-rc.2','5.0.1-rc.10','5.0.1','5.0.2-rc.1'
+foreach ($a in $versions) {
+ foreach ($b in $versions) {
+  if ([math]::Sign((Compare-PetVersion $a $b)) -ne [math]::Sign($versions.IndexOf($a)-$versions.IndexOf($b))) { throw "$a vs $b" }
+ }
+}
+Write-Output 'VERSION_ORDER 36/36'
 $rejected=$false
 try {
  & (Join-Path $project 'install.ps1') -LocalZip (Join-Path $WorkDir 'missing.zip') -InstallDir (Join-Path $WorkDir 'missing-install') -NoShortcuts -NoLaunch

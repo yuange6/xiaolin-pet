@@ -40,6 +40,27 @@ func gait_frames(id: String,left: bool,walk: bool) -> Dictionary:
  return stride_sets[key]
 func gait_sprite(id: String):
  var walk=pet_state in ["walk","shelter","follow"]
+ if not "--raw" in OS.get_cmdline_user_args():
+  var path="res://assets/life_actions/cycle_%s_%s.png"%["sprint" if not walk and id=="mint" else "walk","default" if id=="" else id]
+  if ResourceLoader.exists(path):
+   var phase=int(stride_phase*24)%24
+   var slot=phase+(0 if face<0 else 24)
+   var key=path+":"+str(slot)
+   if not sheets.has(path):
+    sheets[path]=load(path)
+    var pixels=sheets[path].get_image()
+    if pixels.is_compressed():pixels.decompress()
+    for i in range(48):
+     var cell=Vector2i(i%8,int(i/8))*Vector2i(216,252)
+     var box=pixels.get_region(Rect2i(cell,Vector2i(216,252))).get_used_rect()
+     var tile=AtlasTexture.new()
+     tile.atlas=sheets[path];tile.region=Rect2(cell+box.position,box.size)
+     regions[path+":"+str(i)]={"texture":tile,"rect":Rect2(box),"flip":false,"gait_frame":i%24}
+   current_sprite=regions[key].duplicate()
+   if not walk and id!="mint":
+    var lift=2.0*(1.0-cos(phase*TAU/12.0))
+    current_sprite.rect.position.y-=lift
+   return
  var gait=gait_frames(id,face<0,walk)
  var frame=int(stride_phase*gait.poses.size())%gait.poses.size()
  var tex=gait.poses[frame]
@@ -140,7 +161,9 @@ func _process(dt):
  elif pet_state in ["rope","jumping","aerobic"]:angle=sin(elapsed*5)*.035
  elif pet_state=="roll":angle=sin(state_clock*2)*.14
  var pivot=Vector2(108,160);var fit=1.0
- if dragging:angle=tilt
+ if dragging:
+  angle=tilt+.025*sin(state_clock*5)
+  offset.y=-3+3*cos(state_clock*6)
  for sprite in [current_sprite,previous_sprite if animation.blend<1 else {}]:
   if sprite.is_empty():continue
   var bounds: Rect2=sprite.rect
@@ -258,7 +281,9 @@ func prepare_sprite():
   if texture==null:texture=frames[pose.x][pose.y]
   reference=full_frame("",0)
   if reference==null:reference=frames[0][0]
- if dragging or pet_state=="drag":texture=reference
+ if dragging or pet_state=="drag":
+  var beat=int(state_clock*6)%8
+  texture=reference if beat in [0,1,7] else (frames[5][beat-2] if id=="" else outfit_frame(id,1) if beat in [2,6] else extra_frame(id,2))
  body_variant=previous_variant
  if id.is_empty() and not dragging:
   var sequence=SEQUENCES.get(pet_state,[])
