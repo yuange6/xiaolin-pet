@@ -150,6 +150,9 @@ func life_frame(id: String,index: int) -> AtlasTexture:
  var texture=sheets[key];var cell=texture.get_size()/Vector2(4,3)
  return prepared_frame(texture,path,index,4,cell,key)
 const SEQUENCES={
+ "jog":["run",.115,true],
+ "sprint":["run",.085,true],
+ "flee":["run",.085,true],
  "read":["read",.15,true],
  "talk": ["talk", .11, true],
  "drink": ["drink", .48, false],
@@ -177,7 +180,7 @@ func prepare_sprite():
  var texture: Texture2D
  var reference: Texture2D
  var previous_variant=body_variant;body_variant="normal"
- var daily={"read":0,"work":1,"write":1,"computer":2,"wash":3,"drink":4,"yawn":5,"wake":6,"lie":7,"rope":8,"aerobic":9,"roll":10,"sleepy":11,"slack":0,"caught":6,"think":0,"talk":0}
+ var daily={"read":0,"work":1,"write":1,"computer":2,"wash":3,"drink":4,"yawn":5,"wake":6,"lie":7,"rope":8,"aerobic":9,"roll":10,"sleepy":11,"slack":0,"caught":6}
  if daily.has(pet_state):texture=life_frame(id,int(daily[pet_state]))
  if id!="" and not Catalog.item(id).is_empty():
   var index=4+(pose.y%4) if running else 3 if pet_state in ["sleep","sleepy"] else 2 if pet_state in ["hover","sit","work","read","write","computer","slack","drink","lie","icon_watch","dizzy","winded"] else 1 if pet_state in ["pet","soothe","feed","greet","ear","play","paw","caught"] or emotion=="joy" else 0
@@ -191,6 +194,8 @@ func prepare_sprite():
    elif pet_state in ["groom","wash"]:extra=5
    elif pet_state in ["ear","look","icon_watch","think","talk"]:extra=6
    elif pet_state=="tail":extra=7
+  if pet_state=="talk":
+   texture=outfit_frame(id,1 if int(state_clock*4)%4 in [1,2] else 0)
   if id=="mint":
    if pet_state in ["jog","sprint","flee"]:texture=full_frame(id,28 if int(state_clock*9)%2==0 else 6)
    elif pet_state=="greet":texture=full_frame(id,29 if int(state_clock*5)%2==0 else 15)
@@ -219,8 +224,11 @@ func prepare_sprite():
  var envelope=full_envelope(id).max(reference.get_size()).max(texture.get_size())
  var factor=minf(200.0/envelope.y,190.0/envelope.x)
  if id=="" and pet_state=="read" and not dragging:factor=176.0/470.0
+ var running_sequence=id.is_empty() and not dragging and pet_state in ["jog","sprint","flee"]
+ if running_sequence:factor=196.0/476.0
  var size=texture.get_size()*factor
  var bob=sin(elapsed*2)*1.1 if pet_state in ["sleep","hover","icon_watch","lie"] else sin(elapsed*4)*1.5 if pet_state=="drink" else 0.0
+ if running_sequence:bob=-maxf(0,476-texture.get_height())*factor
  current_sprite={"texture":texture,"rect":Rect2(Vector2(108-size.x/2,248-size.y+bob),size),"flip":running and face<0}
 
 func warp_point(point: Vector2) -> Vector2:

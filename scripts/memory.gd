@@ -37,6 +37,7 @@ static func remember(entries: Array,text: String,kind="fact",source="user",confi
   for i in range(entries.size()-1):
    var item=entries[i]
    if item.get("pinned",false) or item.get("status","active")=="pending":continue
+   if item.get("status","active")=="active" and (item.get("source","") in ["user","user_confirmed_ai_suggestion"] or float(item.get("importance",0))>=80):continue
    var score=-1.0 if item.get("status","active")=="superseded" else float(item.get("importance",50))
    if score<lowest:
     lowest=score
@@ -52,15 +53,21 @@ static func retrieve(entries: Array,query: String,limit=5) -> Array:
   if entry.get("sensitive",false) or not entry.get("confirmed",false) or entry.get("status","active")!="active": continue
   var hay=str(entry.content).to_lower()+" "+" ".join(entry.get("tags",[]))
   var hits=0
+  var matched={}
+  if text.contains("颜色") and fact_key(entry.content)=="user:我最喜欢的颜色是":hits+=4
+  if text.contains("名字") and fact_key(entry.content)=="user:name":hits+=4
   for i in range(maxi(0,text.length()-1)):
    var token=text.substr(i,2)
-   if token.strip_edges().length()==2 and hay.contains(token): hits+=1
+   if token.strip_edges().length()==2 and not matched.has(token) and hay.contains(token):
+    matched[token]=true;hits+=1
   if hits==0: continue
-  scored.append({"entry":entry,"score":hits*10+float(entry.importance)*.05+(10 if entry.get("pinned",false) else 0)})
+  var age=maxf(0,now-float(entry.get("updated",0)))/86400.0
+  var relevance=hits*10*clampf(float(entry.get("confidence",1)),.1,1)+6.0/(1+age/30.0)
+  scored.append({"entry":entry,"score":relevance+float(entry.importance)*.05+(10 if entry.get("pinned",false) else 0)})
  scored.sort_custom(func(a,b):return a.score>b.score)
  var result=[];var budget=0
  for item in scored.slice(0,clampi(limit,0,8)):
-  if budget+str(item.entry.content).length()>2400: break
+  if budget+str(item.entry.content).length()>2400: continue
   result.append(item.entry.duplicate(true));budget+=str(item.entry.content).length()
   item.entry.last_used=now;item.entry.uses+=1
  return result
@@ -76,6 +83,15 @@ static func fact_key(text: String) -> String:
  for prefix in ["我不再喜欢","我不喜欢","我喜欢"]:
   if text.begins_with(prefix):return "preference:"+text.substr(prefix.length()).strip_edges().trim_suffix("。")
  return ""
+static func sensitive_text(text: String) -> bool:
+ for marker in ["密码","验证码","密钥","身份证","银行卡","手机号","api key","sk-"]:
+  if text.to_lower().contains(marker):return true
+ return false
+static func candidate_allowed(text: String) -> bool:
+ if text.strip_edges().is_empty() or sensitive_text(text):return false
+ for marker in ["今天","刚才","现在","暂时","也许","可能","不确定","好像","？","?"]:
+  if text.contains(marker):return false
+ return true
 static func propose_fact(entries: Array,text: String,source="user") -> Dictionary:
  text=text.strip_edges().substr(0,2000)
  if text.is_empty():return {"status":"empty","id":""}
@@ -88,7 +104,7 @@ static func propose_fact(entries: Array,text: String,source="user") -> Dictionar
  var id=remember(entries,text,"fact",source,conflicts.is_empty())
  if id.is_empty():return {"status":"full","id":""}
  for entry in entries:
-  if entry.id==id:entry.logical_key=key;entry.conflicts=conflicts;entry.status="active" if conflicts.is_empty() else "pending";entry.inferred=false
+  if entry.id==id:entry.sensitive=sensitive_text(text);entry.logical_key=key;entry.conflicts=conflicts;entry.status="active" if conflicts.is_empty() else "pending";entry.inferred=false
  return {"status":"added" if conflicts.is_empty() else "conflict","id":id}
 static func resolve(entries: Array,id: String,choice: String):
  var candidate={}

@@ -130,10 +130,11 @@ def system_prompt(state):
         root = external
     parts = [PERSONA]
     for name in ("identity.md", "core_values.md", "speaking_style.md", "boundaries.md", "relationship_rules.md", "world_view.md", "self_awareness.md", "user_relationship.md", "interaction_rules.md"):
+        if state.get("economy") and name not in ("identity.md","boundaries.md","speaking_style.md"):continue
         path = root / name
         if path.is_file():
             parts.append(path.read_text(encoding="utf-8")[:3000])
-    for name in ("character_traits.json", "food_preferences.json", "emotional_rules.json", "behavior_preferences.json", "interests.json", "daily_habits.json", "growth_rules.json", "dialogue_examples.json"):
+    for name in (() if state.get("economy") else ("identity.json","personality.json","speaking_style.json","preferences.json","character_traits.json", "food_preferences.json", "emotional_rules.json", "behavior_preferences.json", "interests.json", "daily_habits.json", "growth_rules.json", "dialogue_examples.json")):
         path = root / name
         if path.is_file():
             try:
@@ -187,7 +188,7 @@ def model_stream(messages, cancelled):
     if not key:
         raise ValueError("未配置 DeepSeek API Key；基础对话仍可离线使用")
     body = json.dumps({"model": os.environ.get("DEEPSEEK_MODEL", "deepseek-chat"),
-                       "messages": messages, "stream": True}, ensure_ascii=False).encode()
+                       "messages": messages, "stream": True, "stream_options": {"include_usage": True}}, ensure_ascii=False).encode()
     request = urllib.request.Request(
         "https://api.deepseek.com/chat/completions", body,
         {"Content-Type": "application/json", "Authorization": "Bearer " + key})
@@ -204,7 +205,11 @@ def model_stream(messages, cancelled):
             payload = line[5:].strip()
             if payload == "[DONE]":
                 return
-            choices = json.loads(payload).get("choices", [])
+            packet = json.loads(payload)
+            usage = packet.get("usage") or {}
+            if isinstance(usage, dict) and type(usage.get("total_tokens")) is int:
+                cancelled.tokens = max(0, usage["total_tokens"])
+            choices = packet.get("choices", [])
             if choices:
                 delta = choices[0].get("delta", {}).get("content", "")
                 if isinstance(delta, str) and delta:
@@ -387,7 +392,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("empty reply")
             if raw.lstrip().startswith("{"):
                 json.loads(raw)
-            emit({"type": "done", **decode_reply(raw), "provider": "DeepSeek"})
+            emit({"type": "done", **decode_reply(raw), "provider": "DeepSeek", "tokens": getattr(cancelled, "tokens", None)})
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             cancelled.set()
         except (OSError, ValueError, KeyError, TypeError, IndexError, TimeoutError) as exc:
@@ -400,7 +405,66 @@ class Handler(BaseHTTPRequestHandler):
                 STREAM_SESSIONS.pop(request_id, None)
 
 
+def self_test(online=False):
+    """Use a private ephemeral loopback server. Never import conversation history."""
+    global PORT, model_stream
+    original, previous_port = model_stream, PORT
+    def synthetic(messages, cancel):
+        if messages[-1]["content"] == "cancel":
+            cancel.wait(4)
+        if messages[-1]["content"] == "timeout":
+            raise TimeoutError()
+        if messages[-1]["content"] == "offline":
+            raise ConnectionError()
+        if messages[-1]["content"] == "invalid":
+            yield "{"
+            return
+        yield '{"reply":"收到","action":"","emotion":"comfort"}'
+
+    model_stream = synthetic
+    with ThreadingHTTPServer((HOST, 0), Handler) as server:
+        PORT = server.server_port
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        def post(path, content):
+            data = json.dumps(content).encode()
+            return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
+                urllib.request.Request(f"http://{HOST}:{PORT}/"+path, data), timeout=10)
+        def request(message):
+            return post("chat", {"message":message, "stream":True, "request_id":"a"*32})
+        try:
+            with request("cancel") as stream:
+                if json.loads(stream.readline())["type"] != "start":raise RuntimeError("start")
+                with post("cancel", {"request_id":"a"*32}) as response:
+                    if not json.load(response)["cancelled"]:raise RuntimeError("cancel")
+                if json.loads(stream.readline())["type"] != "cancelled":raise RuntimeError("cancel event")
+            for case in ("timeout", "offline", "invalid", "recover"):
+                with request(case) as stream:
+                    events = [json.loads(line) for line in stream]
+                if events[-1]["type"] != ("done" if case=="recover" else "error"):
+                    raise RuntimeError(case)
+            print("BRIDGE_LOCAL_OK cancel timeout offline invalid recovery",flush=True)
+        finally:
+            server.shutdown()
+            thread.join(3)
+            model_stream, PORT = original, previous_port
+    if thread.is_alive() or STREAM_SESSIONS:raise RuntimeError("unfinished sessions")
+    if online:
+        cancel = threading.Event()
+        try:
+            raw = "".join(original([{"role":"user","content":'只返回 JSON 对象，reply 字段为“小凛在线”，action 为空字符串。'}],cancel))
+            if "小凛在线" not in json.loads(raw)["reply"]:raise ValueError()
+            print("BRIDGE_ONLINE_OK tokens",getattr(cancel,"tokens",None))
+        except Exception as exc:
+            print("BRIDGE_ONLINE_FAILED",type(exc).__name__,getattr(exc,"code",0))
+            return 2
+    print("BRIDGE_EXIT_OK")
+    return 0
+
+
 def main():
+    if "--self-test" in sys.argv:
+        sys.exit(self_test("--online" in sys.argv))
     if "--setup" in sys.argv:
         key = getpass.getpass("请输入你自己的 DeepSeek API Key（输入时不显示）：") if sys.stdin.isatty() else sys.stdin.readline().strip()
         save_key(key)

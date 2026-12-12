@@ -62,10 +62,11 @@ func wardrobe():
  panel.line("精选配饰已融入春装、冬装与水手服原画，不再单独叠戴。",13)
 func wear(id: String):
  if id!="" and id not in Save.data.owned:return
+ Save.record_event("outfit",{"name":app.Catalog.name_of(id)})
  Save.data.wear.outfit=id;Save.data.pet.last_outfit_change=Time.get_unix_time_from_system();Save.write_save();hide();app.pet.change("groom",3);app.pet_reward_sparkle=1.5;app.pet_say("换好啦。",true)
 func world():
  begin("world","桌边的玩具与小物")
- panel.line("选一个放到身边。可拖动或抛出，右键收起。",13)
+ panel.line("选一个放到身边。可拖动或抛出，右键收起。玩具两分钟未操作会自动收起，生活道具会保留。",13)
  var names={"ball":"小球","yarn":"毛线球","butterfly":"小蝴蝶","bubble":"泡泡","laser":"激光点","frisbee":"飞盘","paper":"小纸团","wand":"逗宠棒","nest":"小窝","bed":"小床","sofa":"小沙发","water":"水碗","food":"食盆","desk":"小书桌","book":"书本","computer":"小电脑","scale":"体重秤","mat":"运动垫","treadmill":"跑步机"}
  var grid=panel.grid()
  for kind in names:panel.action(names[kind],func():hide();app.world.summon(kind,app.pet.pos+Vector2(-100,150),app.root.theme),grid)
@@ -116,8 +117,8 @@ func edit_memory(entry: Dictionary):
     panel.heading.text="记忆已满，请先清理或取消置顶"
     return
    for item in Save.data.memories:
-    if item.id==id:item.sensitive=sensitive.button_pressed
-  else:entry.content=value;entry.sensitive=sensitive.button_pressed;entry.updated=Time.get_unix_time_from_system();entry.confirmed=true;entry.inferred=false
+    if item.id==id:item.sensitive=item.get("sensitive",false) or sensitive.button_pressed or Memory.sensitive_text(value)
+  else:entry.content=value;entry.sensitive=sensitive.button_pressed or Memory.sensitive_text(value);entry.updated=Time.get_unix_time_from_system();entry.confirmed=true;entry.inferred=false
   app.clear_memory_context();Save.write_save();memories()
  )
  panel.action("返回",memories)
@@ -139,7 +140,10 @@ func conflict(id: String):
 func candidate(text: String):
  begin("candidate","这件事要记住吗？");panel.line(text.substr(0,1000))
  panel.action("确认记住",func():
-  if Memory.remember(Save.data.memories,text,"fact","user_confirmed_ai_suggestion",true).is_empty():
+  var proposal=Memory.propose_fact(Save.data.memories,text,"user_confirmed_ai_suggestion")
+  if proposal.status=="conflict":
+   Save.write_save();app.call_deferred("resolve_memory_conflict",proposal.id);return
+  if proposal.id.is_empty():
    panel.heading.text="记忆已满，请先清理或取消置顶"
    return
   Save.write_save();hide()
@@ -163,9 +167,34 @@ func settings():
  for pair in [["自由散步",10,Save.data.pet.roam],["办公避让",11,Save.data.pet.office],["窗口散步",12,Save.data.pet.edges],["整屏巡游",18,Save.data.pet.whole_screen],["图标互动",19,Save.data.pet.icons],["勿扰",13,Save.data.quiet]]:panel.action(pair[0]+(" ✓" if pair[2] else ""),func():app.pet_action(pair[1]);settings(),toggles)
  var hotkey=CheckBox.new();hotkey.text="聊天快捷键 Ctrl+Alt+L";hotkey.button_pressed=Save.data.chat_settings.global_hotkey;panel.box.add_child(hotkey);hotkey.toggled.connect(func(value):Save.data.chat_settings.global_hotkey=value;Save.write_save();app.stop_helper();app.start_helper())
  hotkey_status=panel.line("")
+ panel.action("聊天用量与偏好",preferences)
+ panel.action("运行详情",diagnostics)
  for pair in [["气泡收起秒数，0 为常驻","auto_hide",0,600],["主动交流最短间隔（秒）","proactive_cooldown",60,7200],["自主探索间隔（秒）","explore_interval",30,7200],["自主运动间隔（秒）","exercise_interval",120,7200],["免打扰开始小时","quiet_start",0,23],["免打扰结束小时","quiet_end",0,23]]:
   panel.line(pair[0],13);var spin=SpinBox.new();spin.min_value=pair[2];spin.max_value=pair[3];spin.step=1;spin.value=Save.data.chat_settings[pair[1]];panel.box.add_child(spin);spin.value_changed.connect(func(value):Save.data.chat_settings[pair[1]]=value;Save.write_save())
  panel.action("备份存档",func():backup(false));panel.action("恢复存档",func():backup(true));panel.action("聊天历史",history);panel.action("找回小凛",func():app.pet_action(16);hide())
+func preferences():
+ begin("usage","聊天与生活偏好")
+ var u=Save.data.usage
+ panel.line("请求 %d 次 · 失败 %d · 取消 %d"%[u.requests,u.failures,u.cancelled])
+ panel.line("接口已报告 %d Token，另有 %d 次成功回复未报告用量。后台不主动请求模型。"%[u.tokens,u.missing],13)
+ for pair in [["低消耗 · 最近两轮与两条记忆","economy"],["仅本地 · 暂停联网聊天","local_only"]]:
+  var toggle=CheckBox.new();toggle.text=pair[0];toggle.button_pressed=Save.data.chat_settings[pair[1]];panel.box.add_child(toggle)
+  toggle.toggled.connect(func(on):Save.data.chat_settings[pair[1]]=on;Save.write_save())
+ for pair in [["好奇","curiosity"],["爱玩","playful"],["休息倾向","lazy"],["亲近","friendly"]]:
+  panel.line(pair[0],13)
+  var slider=HSlider.new();slider.min_value=Save.fresh().growth.traits[pair[1]]-.15;slider.max_value=slider.min_value+.30;slider.step=.01;slider.value=Save.data.growth.traits[pair[1]];panel.box.add_child(slider)
+  slider.value_changed.connect(func(value):Save.data.growth.traits[pair[1]]=value;Save.write_save())
+ panel.action("还原四项倾向",func():Save.data.growth.traits=Save.fresh().growth.traits;Save.write_save();preferences())
+ panel.action("返回设置",settings)
+func diagnostics():
+ begin("diagnostics","运行详情 · 本地快照")
+ panel.line("动作 "+app.pet.state_label()+" · 目标 "+("无" if app.world.target=="" else app.world.target))
+ panel.line("情绪 "+app.Emotion.label(Save.data.emotion)+" · "+str(Save.data.emotion.reason))
+ panel.line("意图 "+app.pet.utility.reason+" · 后续 "+str(app.pet.utility.queue))
+ panel.line("最近选择 "+str(app.pet.utility.recent))
+ panel.line("上次检索 %d 条 · 未回应 %d 次"%[app.recall_count,app.unanswered])
+ panel.line("请求 %d · 失败 %d · 已报告 %d Token"%[Save.data.usage.requests,Save.data.usage.failures,Save.data.usage.tokens])
+ panel.action("刷新",diagnostics);panel.action("返回设置",settings)
 func backup(importing: bool):
  begin("backup","恢复备份" if importing else "保存完整备份")
  var target=OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS).path_join("xiaolin-backup-"+Time.get_datetime_string_from_system().replace(":","-")+".zip")

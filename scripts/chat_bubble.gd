@@ -41,6 +41,7 @@ func _ready():
 func dismiss():
  cancel();hide()
 func cancel():
+ if busy:Save.data.usage.cancelled+=1
  generation+=1;busy=false
  if stream!=null:
   var id=str(stream.request_id);stream.stop();stream=null
@@ -63,6 +64,11 @@ func send():
  output.text="你："+message+"\n\n";full_reply="";shown=0
  var local=str(local_reply.call(message)) if local_reply.is_valid() else ""
  if local!="": finish(message,local);status.text="离线回应";return
+ if Save.Memory.sensitive_text(message):
+  input.text=message;status.text="可能含敏感信息，请删去后重试";return
+ if Save.data.chat_settings.local_only:
+  input.text=message;status.text="仅本地模式，未发送";return
+ Save.data.usage.requests+=1
  busy=true;generation+=1;var expected=generation;pending_message=message
  output.append_text("小凛：");output.visible_characters=-1
  stream=Stream.new()
@@ -72,6 +78,8 @@ func send():
  )
  stream.completed.connect(func(data):
   if generation!=expected:return
+  if data.get("tokens") is float or data.get("tokens") is int:Save.data.usage.tokens+=maxi(0,int(data.tokens))
+  else:Save.data.usage.missing+=1
   busy=false;stream=null;full_reply=str(data.reply).substr(0,12000);shown=full_reply.length();render_stream();remember_turn(message,full_reply)
   status.text="小凛在听 · Esc 关闭";idle=0
   var action=str(data.get("action",""))
@@ -83,10 +91,14 @@ func send():
  )
  stream.failed.connect(func(error):
   if generation!=expected:return
+  Save.data.usage.failures+=1
   busy=false;stream=null;status.text=error
+  if input.text.is_empty():input.text=message
  )
  var state=context_provider.call(message) if context_provider.is_valid() else {}
- if stream.start({"message":message,"history":history,"state":state},bridge_port)!=OK:cancel();status.text="聊天桥接未启动，基础互动仍可使用。"
+ var turns=history.slice(-4) if Save.data.chat_settings.economy else history
+ if stream.start({"message":message,"history":turns,"state":state},bridge_port)!=OK and busy:
+  Save.data.usage.failures+=1;busy=false;cancel();input.text=message;status.text="聊天桥接未启动，基础互动仍可使用。"
 func render_stream():
  var visible_count=output.visible_characters
  output.text="你："+pending_message+"\n\n小凛："+full_reply

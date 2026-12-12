@@ -81,6 +81,9 @@ var activity_state=""
 var activity_seconds=0.0
 var reflection_poll=60.0
 var last_greeting=-1
+var recall_count=0
+var unanswered=0
+var snooze_until=0.0
 var pending_feed_file=""
 var pending_feed_size=0
 var pending_feed_mtime=0
@@ -89,7 +92,7 @@ func _ready():
   var valid=true
   for path in ["res://config/life.json","res://personality/identity.md","res://personality/character_traits.json","res://personality/local_dialogue/greetings.json","res://scripts/window_probe.ps1","res://bridge/recycle.ps1"]:
    var exists=FileAccess.file_exists(path);print("PACKAGE_RESOURCE "+path+" "+str(exists));valid=valid and exists
-  for name in ["core_values.md","speaking_style.md","boundaries.md","relationship_rules.md","world_view.md","self_awareness.md","user_relationship.md","interaction_rules.md","food_preferences.json","emotional_rules.json","behavior_preferences.json","interests.json","daily_habits.json","growth_rules.json","dialogue_examples.json"]:
+  for name in ["identity.json","personality.json","speaking_style.json","preferences.json","core_values.md","speaking_style.md","boundaries.md","relationship_rules.md","world_view.md","self_awareness.md","user_relationship.md","interaction_rules.md","food_preferences.json","emotional_rules.json","behavior_preferences.json","interests.json","daily_habits.json","growth_rules.json","dialogue_examples.json"]:
    var exists=FileAccess.file_exists("res://personality/"+name);print("PACKAGE_PERSONALITY "+name+" "+str(exists));valid=valid and exists
   for name in ["greetings","happiness","sadness","boredom","sleep","exercise","eating","working","slacking","affection","curiosity","complaints","random_thoughts"]:
    valid=valid and FileAccess.file_exists("res://personality/local_dialogue/"+name+".json")
@@ -97,7 +100,7 @@ func _ready():
    var prefix="res://assets/life_actions/"+("default" if outfit=="" else outfit)
    var path=prefix+("_full" if ResourceLoader.exists(prefix+"_full.png") else "_daily")
    var exists=ResourceLoader.exists(path+".png") and FileAccess.file_exists(path+".qc.json");print("PACKAGE_ACTION_ART "+str(outfit)+" "+str(exists));valid=valid and exists
-  for action in ["blink","talk","drink","eat","jump","wake","walk","wave","rest","tired","catch","read"]:
+  for action in ["blink","talk","drink","eat","jump","wake","walk","wave","rest","tired","catch","read","run"]:
    var path="res://assets/life_actions/sequence_"+action
    var ok=ResourceLoader.exists(path+".png") and FileAccess.file_exists(path+".qc.json")
    if ok:
@@ -234,6 +237,7 @@ func zone_at(point: Vector2) -> String:
  if point.x<65 or point.x>165:return "tail"
  return "body"
 func perform_touch(kind: String):
+ unanswered=0
  if repeated_touch_kind==kind and time-repeated_touch_time<1.2:repeated_touch_count+=1
  else:repeated_touch_count=1
  repeated_touch_kind=kind;repeated_touch_time=time
@@ -267,8 +271,9 @@ func _process(dt: float):
   exercise.step(minf(dt,.1),Save.data,pet,pet_menu.visible or probe_fullscreen)
   for event in exercise.events:
    if event.type=="finished":
-    Save.record_event("activity",{"action":"exercise:"+str(event.kind),"seconds":event.seconds,"result":"完成" if event.completed else "休息后结束"})
-    Save.diary(Exercise.NAMES.get(event.kind,event.kind)+"活动了 %d 秒，随后休息。"%int(event.seconds));Save.write_save();pet_say(Save.Dialogue.line("exercise",Save.data))
+    if event.seconds>=3 and Save.data.life.autonomy:pet.utility.plan_recovery()
+    Save.record_event("activity",{"name":Exercise.NAMES.get(event.kind,event.kind),"action":"exercise:"+str(event.kind),"seconds":event.seconds,"result":"完成" if event.completed else "休息后结束"})
+    Save.diary(Exercise.NAMES.get(event.kind,event.kind)+"活动了 %d 秒"%int(event.seconds)+("，已完成。" if event.completed else "，中途结束。"));Save.write_save();pet_say(Save.Dialogue.line("exercise",Save.data))
   exercise.events.clear()
   update_desktop(minf(dt,.1));interactions.tick();view.visible=not probe_fullscreen;view.set_process(not probe_fullscreen)
   outfit_poll-=dt
@@ -276,7 +281,7 @@ func _process(dt: float):
    outfit_poll=15
    var date=Time.get_datetime_dict_from_system()
    var change=Save.maybe_change_outfit(Time.get_unix_time_from_system(),int(date.month),int(date.hour))
-   if change.changed: pet.change("groom",2.5);pet_reward_sparkle=1.8
+   if change.changed: Save.record_event("outfit",{"name":Catalog.name_of(Save.data.wear.outfit)});pet.change("groom",2.5);pet_reward_sparkle=1.8
   Emotion.tick(Save.data.emotion,minf(dt,.2),Save.data,pet.state in ["sit","sleep","hover"],Save.data.quiet)
   view.pose=pet.frame_info();view.pet_state="think" if is_instance_valid(bubble) and bubble.visible and bubble.busy else "talk" if is_instance_valid(bubble) and bubble.visible and not bubble.paused and bubble.shown<bubble.full_reply.length() else "catch_ball" if pet.state=="play" and is_instance_valid(world) and world.last_toy=="ball" and world.waiting_for_throw and world.game else pet.state;view.appearance=Save.data.wear;view.body_variant=body_variant();view.body_weight=float(Save.data.pet.body_weight);view.face=pet.direction;view.emotion=Emotion.tag(Save.data.emotion);view.dragging=pet_drag;view.tilt=drag_tilt;view.landing=pet.landing_time;view.sparkle=pet_reward_sparkle;view.dizziness=float(Save.data.pet.dizziness)
  queue_redraw()
@@ -397,7 +402,9 @@ func pet_say(text: String,manual=false,duration=5.0):
  if not manual:
   var now=Time.get_unix_time_from_system();var hour=int(Time.get_datetime_dict_from_system().hour);var config=Save.Life.settings()
   if Save.data.quiet or not Save.data.life.proactive or Save.data.life.mode in ["quiet","work","sleep"] or float(Save.data.pet.focus_end)>now or probe_fullscreen or in_quiet_hours(hour):return
-  if now-float(Save.data.life.last_proactive)<float(Save.data.chat_settings.proactive_cooldown):return
+  if now<snooze_until or (is_instance_valid(bubble) and bubble.visible):return
+  if now-float(Save.data.life.last_proactive)<float(Save.data.chat_settings.proactive_cooldown)*pow(2,mini(3,unanswered)):return
+  unanswered+=1
   Save.data.life.last_proactive=now
  pet_speech=text; pet_speech_until=time+duration; pet_mask_key=""
 func drain_pet_events(manual=false):
@@ -500,7 +507,12 @@ func update_probe(dt: float):
  hotkey_serial=serial
  probe_idle=maxf(0,float(parsed.get("idle",999)));
  if previous_idle>300 and probe_idle<3:
-  Save.record_event("return",{});pet_say(Save.Dialogue.line("greetings",Save.data))
+  Save.record_event("return",{})
+  var greeting=Save.Dialogue.line("greetings",Save.data)
+  for event in Save.data.events.slice(-40):
+   if event.kind=="game" and event.data.get("game","") in ["冰晶接球","霜星翻牌"] and "key:daily:"+event.day not in Save.deleted_memory_ids:
+    greeting="回来啦。还记得我们玩过的"+str(event.data.game)+"吗？"
+  pet_say(greeting)
  previous_idle=probe_idle
  probe_fullscreen=bool(parsed.get("fullscreen",false)); probe_work=parsed.get("foreground",{}) if parsed.get("foreground",{}) is Dictionary else {}
 func update_desktop(dt: float):
@@ -532,7 +544,7 @@ func update_desktop(dt: float):
   continuous_work=0;pet_say("已经坐了好一会儿，方便时让眼睛和肩膀歇一下吧。")
  if float(Save.data.pet.focus_end)>0 and now>=float(Save.data.pet.focus_end):
   Save.data.pet.focus_end=0; Save.data.mood=minf(100,Save.data.mood+4); Save.diary("完成一次25分钟专注");Save.record_event("focus",{"seconds":1500}); Save.write_save(); pet_say("25分钟专注完成，伸个懒腰吧。",true,8)
- var options={"quiet":Save.data.quiet or Save.data.life.mode=="quiet","focus":float(Save.data.pet.focus_end)>now,"fullscreen":probe_fullscreen,"roam":Save.data.pet.roam,"office":Save.data.pet.office,"edges":Save.data.pet.edges,"paused":interactions.visible() or probe_fullscreen or (is_instance_valid(mini_game) and mini_game.visible) or pet_menu.visible or (is_instance_valid(bubble) and bubble.visible and pet.state not in ["pet","stretch","jog","sit"]),"working":probe_ok and probe_idle<3,"work_rect":pet.rect_of(probe_work),"whole_screen":Save.data.pet.whole_screen,"icons":Save.data.pet.icons,"icon_items":desktop_icons,"emotion":Emotion.tag(Save.data.emotion),"favorite_spot":Save.Growth.preferred_place(Save.data.growth) if not Save.Growth.preferred_place(Save.data.growth).is_empty() else Save.data.pet.favorite_spot,"hour":Time.get_datetime_dict_from_system().hour}
+ var options={"book":is_instance_valid(world) and world.objects.has("book") and world.objects.book.enabled,"quiet":Save.data.quiet or Save.data.life.mode=="quiet","focus":float(Save.data.pet.focus_end)>now,"fullscreen":probe_fullscreen,"roam":Save.data.pet.roam,"office":Save.data.pet.office,"edges":Save.data.pet.edges,"paused":interactions.visible() or probe_fullscreen or (is_instance_valid(mini_game) and mini_game.visible) or pet_menu.visible or (is_instance_valid(bubble) and bubble.visible and pet.state not in ["pet","stretch","jog","sit"]),"working":probe_ok and probe_idle<3,"work_rect":pet.rect_of(probe_work),"whole_screen":Save.data.pet.whole_screen,"icons":Save.data.pet.icons,"icon_items":desktop_icons,"emotion":Emotion.tag(Save.data.emotion),"favorite_spot":Save.Growth.preferred_place(Save.data.growth) if not Save.Growth.preferred_place(Save.data.growth).is_empty() else Save.data.pet.favorite_spot,"hour":Time.get_datetime_dict_from_system().hour}
  if is_instance_valid(bubble) and bubble.visible:
   bubble.follow(pet.pos,pet.scale_factor,pet.current_area)
   if probe_fullscreen:bubble.dismiss()
@@ -599,8 +611,17 @@ func open_bubble():
   bubble=ChatBubble.new();bubble.theme=root.theme;bubble.history=Save.data.short_term.duplicate(true);bubble.auto_hide_seconds=float(Save.data.chat_settings.auto_hide);bubble.local_reply=bubble_local;bubble.context_provider=chat_context
   add_child(bubble);bubble.action_requested.connect(apply_chat_action);bubble.emotion_requested.connect(apply_chat_emotion);bubble.memory_proposed.connect(confirm_memory_candidate);bubble.turn_completed.connect(save_chat_turn)
  bubble.auto_hide_seconds=float(Save.data.chat_settings.auto_hide)
- pet.change("look",8);bubble.follow(pet.pos,pet.scale_factor,pet.current_area);bubble.show();bubble.grab_focus();bubble.input.grab_focus()
+ if pet.state=="sleep":pet.wake()
+ else:pet.change("look",8)
+ bubble.follow(pet.pos,pet.scale_factor,pet.current_area);bubble.show();bubble.grab_focus();bubble.input.grab_focus()
 func bubble_local(message: String) -> String:
+ unanswered=0
+ if message in ["先别打扰我","先别说话","安静一会儿"]:
+  snooze_until=Time.get_unix_time_from_system()+3600
+  return "好，接下来一小时我自己玩。"
+ if message in ["我喜欢什么颜色","我喜欢什么颜色？","我最喜欢什么颜色"]:
+  for item in Memory.retrieve(Save.data.memories,"喜欢的颜色",8):
+   if item.type=="fact" and item.content.begins_with("我最喜欢的颜色是"):return "你之前告诉我，最喜欢的颜色是"+item.content.trim_prefix("我最喜欢的颜色是")
  if message.begins_with("记住：") or message.begins_with("记住:"):
   var proposal=Memory.propose_fact(Save.data.memories,message.substr(3))
   Save.write_save()
@@ -613,10 +634,11 @@ func bubble_local(message: String) -> String:
   return Save.Events.summary(Save.events_for_day(today),today)
  return basic_reply(message)
 func chat_context(message: String) -> Dictionary:
- var memories=Memory.retrieve(Save.data.memories,message)
+ var memories=Memory.retrieve(Save.data.memories,message,2 if Save.data.chat_settings.economy else 5)
+ recall_count=memories.size()
  var relevant=[]
  for entry in memories:relevant.append({"type":entry.type,"content":entry.content,"source":entry.source,"inferred":entry.get("inferred",false),"evidence_ids":entry.get("evidence_ids",[]).slice(0,6)})
- return {"time":Time.get_datetime_string_from_system(),"mood":Emotion.label(Save.data.emotion),"energy":Save.data.energy,"hunger":Save.data.hunger,"fatigue":Save.data.pet.fatigue,"body_weight":Save.data.pet.body_weight,"wear":Save.data.wear,"behavior":pet.state_label(),"today":Save.Events.summary(Save.events_for_day(Time.get_date_string_from_system()),Time.get_date_string_from_system()) if "key:daily:"+Time.get_date_string_from_system() not in Save.deleted_memory_ids else "该日活动已删除","recent_events":Save.data.pet_diary.slice(-4),"memories":relevant}
+ return {"economy":Save.data.chat_settings.economy,"traits":Save.data.growth.traits,"time":Time.get_datetime_string_from_system(),"mood":Emotion.label(Save.data.emotion),"energy":Save.data.energy,"hunger":Save.data.hunger,"fatigue":Save.data.pet.fatigue,"body_weight":Save.data.pet.body_weight,"wear":Save.data.wear,"behavior":pet.state_label(),"today":Save.Events.summary(Save.events_for_day(Time.get_date_string_from_system()),Time.get_date_string_from_system()) if "key:daily:"+Time.get_date_string_from_system() not in Save.deleted_memory_ids else "该日活动已删除","recent_events":Save.data.pet_diary.slice(-4),"memories":relevant}
 func apply_chat_action(action: String):
  if pet_drag or pet.state in ["sleep","dizzy","winded"]:return
  match action:
@@ -672,7 +694,7 @@ func apply_chat_emotion(emotion: String):
  if emotion=="joy":Save.data.emotion.joy=minf(100,float(Save.data.emotion.joy)+5)
  elif emotion=="comfort":Save.data.emotion.comfort=minf(100,float(Save.data.emotion.comfort)+3)
 func confirm_memory_candidate(text: String):
- interactions.candidate(text)
+ if Memory.candidate_allowed(text):interactions.candidate(text)
 func set_life_mode(next: String):
  var previous=str(Save.data.life.mode);Save.data.life.mode=next
  if next=="sleep":pet.sleep_now(true)
@@ -688,6 +710,9 @@ func flush_activity():
  if activity_state!="" and activity_seconds>=1:Save.record_event("activity",{"action":activity_state,"seconds":activity_seconds})
  activity_seconds=0
 func save_chat_turn(message: String,reply: String):
+ if Memory.sensitive_text(message) or Memory.sensitive_text(reply) or message.begins_with("记住:") or message.begins_with("记住："):
+  if is_instance_valid(bubble):bubble.history=Save.data.short_term.duplicate(true)
+  Save.write_save();return
  Save.data.short_term.append({"role":"user","content":message.substr(0,4000)})
  Save.data.short_term.append({"role":"assistant","content":reply.substr(0,4000)});Save.data.short_term=Save.data.short_term.slice(-12)
  Save.record_event("chat",{});Save.write_save()

@@ -9,6 +9,7 @@ var return_origin=Vector2.ZERO
 var returning=false
 var toy_play_time=0.0
 var toy_cooldown=0.0
+var idle_seconds={}
 var rounds=0
 var last_toy="ball"
 var score=0
@@ -19,12 +20,14 @@ const PROPS=["nest","bed","sofa","water","food","desk","book","computer","scale"
 const TOYS=["ball","yarn","butterfly","bubble","laser","frisbee","paper","wand"]
 func summon(kind: String,where: Vector2,theme: Theme):
  if kind not in PROPS and kind not in TOYS:return
+ idle_seconds[kind]=0.0
  if objects.has(kind):
   var existing=objects[kind]
   if not existing.enabled:existing.position=Vector2i(safe_position(where))
   existing.enabled=true;existing.show();return
  var object=ObjectWindow.new();object.kind=kind;object.prop=kind in PROPS;object.theme=theme;add_child(object);object.position=Vector2i(safe_position(where))
  object.moved.connect(func():
+  idle_seconds[kind]=0.0
   save_positions()
   if game and kind=="ball" and not returning:waiting_for_throw=false;toy_cooldown=0
  )
@@ -34,6 +37,7 @@ func summon(kind: String,where: Vector2,theme: Theme):
   if game and kind=="ball":finish_game()
  )
  object.activated.connect(func():
+  idle_seconds[kind]=0.0
   if object.prop:activity.emit("invite_prop",kind)
   else:object.velocity=Vector2(240,-220)
  )
@@ -75,6 +79,13 @@ func tick(dt: float,brain,stats: Dictionary,areas: Array,allowed: bool):
   game_left-=dt
   if game_left<=0:finish_game();return
  for object in objects.values():
+  if object.enabled and not object.prop and not (game and object.kind=="ball"):
+   idle_seconds[object.kind]=0.0 if object.dragging else float(idle_seconds.get(object.kind,0))+dt
+   if idle_seconds[object.kind]>=120:
+    var chasing=target==object.kind
+    put_away(object.kind)
+    if chasing and brain.state=="float":brain.change("idle",2)
+    continue
   if object.visible:object.advance(dt,brain.area_for(Vector2(object.position),areas))
  if target!="":
   if not objects.has(target) or not objects[target].visible or stats.energy<25 or stats.pet.fatigue>55 or brain.state in ["drag","sleep","dizzy","winded"]:
@@ -112,12 +123,17 @@ func tick(dt: float,brain,stats: Dictionary,areas: Array,allowed: bool):
   return
  if game and waiting_for_throw:return
  if toy_cooldown>0 or brain.state not in ["idle","look","walk","sit","hover","jog"]:return
+ var candidates=[]
+ var counts=stats.get("growth",{}).get("toy_counts",{})
  for kind in objects:
   var object=objects[kind]
   if not object.visible or (object.dragging and kind not in ["wand","laser"]) or object.prop:continue
   if game and kind!="ball":continue
   if stats.energy<40 or stats.pet.fatigue>35:return
-  target=kind;toy_play_time=0;return_origin=brain.pos;brain.start_float(target_position(object,brain));break
+  candidates.append(kind)
+ if candidates.is_empty():return
+ candidates.sort_custom(func(a,b):return minf(6,counts.get(a,0))-(7 if last_toy==a else 0)>minf(6,counts.get(b,0))-(7 if last_toy==b else 0))
+ target=candidates[0];toy_play_time=0;return_origin=brain.pos;brain.start_float(target_position(objects[target],brain))
 func visit(kind: String,brain):
  if game:return
  if not objects.has(kind) or not objects[kind].visible:return

@@ -70,5 +70,15 @@ func run():
   app.set_life_mode("free")
   await get_tree().create_timer(.2).timeout
   check(not app.world.game and not app.world.objects.ball.visible and not app.world.objects.ball.enabled and not app.catch_hud.visible,"中止后球和计分均不重现 "+action)
+ app.interactions.preferences();await get_tree().process_frame
+ check(app.interactions.panel.page=="usage","用量与偏好面板")
+ app.interactions.diagnostics();await get_tree().process_frame
+ check(app.interactions.panel.page=="diagnostics","调试快照")
+ app.open_bubble();Save.data.chat_settings.local_only=true
+ var requests=Save.data.usage.requests
+ app.bubble.input.text="讲个故事";app.bubble.send()
+ check(not app.bubble.busy and Save.data.usage.requests==requests and app.bubble.input.text=="讲个故事","仅本地模式不发请求")
+ app.bubble.input.text="记住：我最喜欢的颜色是浅绿";app.bubble.send()
+ check(app.bubble_local("我喜欢什么颜色").contains("浅绿"),"明确的颜色偏好可本地回忆")
  app.stop_helper();app.queue_free();Save.data=old;Save.write_save()
  print("PET_INTERACTION_RESULT %d/%d"%[total-failures,total]);get_tree().quit(1 if failures else 0)

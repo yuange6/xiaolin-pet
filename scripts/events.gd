@@ -1,6 +1,6 @@
 class_name PetEvents
 extends RefCounted
-const KINDS=["activity","food","drink","touch","toy","game","focus","discovery","return","rest_spot","chat","milestone"]
+const KINDS=["outfit","activity","food","drink","touch","toy","game","focus","discovery","return","rest_spot","chat","milestone"]
 static func clean(raw: Array,limit=4000) -> Array:
  var result=[];var ids={}
  for entry in raw.slice(-limit):
@@ -29,21 +29,30 @@ static func on_day(entries: Array,day: String) -> Array:
   if str(entry.get("day",Time.get_date_string_from_unix_time(int(entry.at))))==day:result.append(entry)
  return result
 static func summary(entries: Array,day: String) -> String:
+ var chats=0;var clothes={};var sports=[]
  var activities={};var foods={};var games={};var touches=0;var drinks=0
  for entry in on_day(entries,day):
   var data=entry.data
   match entry.kind:
-   "activity":activities[str(data.get("action","idle"))]=float(activities.get(str(data.get("action","idle")),0))+float(data.get("seconds",0))
+   "chat":chats+=1
+   "outfit":clothes[str(data.get("name","原装"))]=true
+   "activity":
+    if str(data.get("action","")).begins_with("exercise:"):
+     sports.append("%s %d 秒（%s）"%[data.get("name","运动"),int(data.get("seconds",0)),data.get("result","已记录")]);continue
+    activities[str(data.get("action","idle"))]=float(activities.get(str(data.get("action","idle")),0))+float(data.get("seconds",0))
    "food":foods[str(data.get("name",data.get("food","食物")))]=int(foods.get(str(data.get("name",data.get("food","食物"))),0))+1
    "game":games[str(data.get("game","小游戏"))]=true
    "touch":touches+=1
    "drink":drinks+=1
- var labels={"walk":"散步","jog":"慢跑","sprint":"短跑","sleep":"睡觉","work":"陪伴工作","slack":"摸鱼","groom":"整理毛发","toy_chase":"追玩具","rope":"跳绳","aerobic":"健身操"}
+ var labels={"read":"看书","write":"写字","computer":"用小电脑","idle":"发呆","sit":"坐着休息","look":"观察周围","walk":"散步","jog":"慢跑","sprint":"短跑","sleep":"睡觉","work":"陪伴工作","slack":"摸鱼","groom":"整理毛发","toy_chase":"追玩具","rope":"跳绳","aerobic":"健身操"}
  var parts: Array[String]=[]
  for action in activities:
   if float(activities[action])>=60:parts.append(str(labels.get(action,action))+" %d 分钟"%int(float(activities[action])/60))
  if not foods.is_empty():parts.append("吃过"+"、".join(foods.keys()))
  if not games.is_empty():parts.append("玩了"+"、".join(games.keys()))
+ if chats:parts.append("聊了 %d 轮"%chats)
+ if clothes:parts.append("换上过"+"、".join(clothes.keys()))
+ if sports:parts.append("、".join(sports.slice(-4)))
  if touches>0:parts.append("有 %d 次温柔互动"%touches)
  if drinks>0:parts.append("喝了 %d 次水"%drinks)
  return day+"："+("；".join(parts)+"。" if not parts.is_empty() else "没有足够的活动记录。")

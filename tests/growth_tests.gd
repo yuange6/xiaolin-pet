@@ -18,6 +18,24 @@ func run():
  check(full.size()==1000 and full[0].id=="0" and full[1].id=="1" and full[2].id=="3","capacity protects pinned and important memories")
  for item in full:item.pinned=true
  check(Memory.remember(full,"blocked")=="" and full.size()==1000 and full.back().content=="new","full pinned list rejects insertion")
+ var state=Save.fresh()
+ var utility=preload("res://scripts/utility.gd").new()
+ var random=RandomNumberGenerator.new()
+ state.life.thirst=45;utility.plan_recovery()
+ check(utility.choose(state,{"focus":true},random)=="sit" and utility.queue.size()==2,"专注时暂停恢复计划")
+ check(utility.choose(state,{},random)=="drink" and utility.choose(state,{},random)=="sit","先补水再休息")
+ var private_entries=[]
+ Memory.propose_fact(private_entries,"我的密码是测试占位")
+ check(Memory.retrieve(private_entries,"密码").is_empty(),"敏感事实不进入模型上下文")
+ check(not Memory.candidate_allowed("我今天可能想看书") and Memory.candidate_allowed("我喜欢薄荷绿"),"过滤临时和不确定候选")
+ var permanent=[]
+ for i in range(1000):permanent.append({"type":"fact","content":str(i),"id":str(i),"source":"user"})
+ check(Memory.remember(permanent,"新摘要","reflection","local")=="" and permanent[0].id=="0","摘要不能覆盖明确保存的事实")
+ var today=Time.get_date_string_from_system()
+ Events.record(state,"chat",{});Events.record(state,"outfit",{"name":"薄荷茶裙"})
+ Events.record(state,"activity",{"action":"exercise:run","name":"跑步","seconds":15,"result":"中途结束"})
+ var summary=Events.summary(state.events,today)
+ check(summary.contains("薄荷茶裙") and summary.contains("中途结束") and summary.contains("聊了 1 轮"),"日记区分运动中断、服装与聊天轮数")
  var memories=[]
  var first=Memory.propose_fact(memories,"我叫小圆")
  var second=Memory.propose_fact(memories,"我叫阿圆")

@@ -59,5 +59,12 @@ func run():
  world.start_game();world.rounds=4;world.target="ball";world.returning=true;world.return_origin=brain.pos
  brain.change("idle",3);stats.pet.fatigue=0;world.tick(.1,brain,stats,areas,true)
  check(not world.game and not ball.enabled and world.rounds==5,"第五次接回后自动收球")
+ world.summon("water",Vector2(150,150),Theme.new())
+ for kind in World.TOYS:
+  world.summon(kind,Vector2(400,400),Theme.new())
+  world.idle_seconds[kind]=119.99
+ world.tick(.1,brain,stats,areas,true)
+ for kind in World.TOYS:check(not world.objects[kind].enabled and not world.objects[kind].visible,"空闲自动收起 "+kind)
+ check(world.objects.water.enabled and world.objects.water.visible,"保留水碗")
  world.queue_free()
  print("WORLD_RESULT %d/%d"%[total-failures,total]);get_tree().quit(1 if failures else 0)

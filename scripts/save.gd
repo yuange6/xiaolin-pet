@@ -14,7 +14,7 @@ var notice=""
 var timer=0.0
 var rng=RandomNumberGenerator.new()
 func fresh() -> Dictionary:
- return {"version":5,"events":[],"growth":Growth.fresh(),"short_term":[],"chat_settings":{"global_hotkey":true,"auto_hide":90.0,"proactive_cooldown":900.0,"explore_interval":120.0,"exercise_interval":600.0,"quiet_start":23,"quiet_end":8},"props":{},"memories":[],"life_schema":1,"life":Life.fresh(),"gold":80,"food":8,"bond":0,"mood":85.0,"hunger":85.0,"energy":90.0,"personality":[0,0,0],"quiet":false,"last":Time.get_unix_time_from_system(),"playtime":0.0,"collections":{},"pet_diary":[],"owned":[],"wear":{"outfit":"","head":"","neck":"","brooch":""},"emotion":Emotion.fresh(),"pet":{"roam":true,"office":true,"edges":true,"whole_screen":true,"icons":true,"scale":1.0,"position":[],"sleep":false,"discoveries":0,"last_discovery":0.0,"snack_day":"","last_pet":0.0,"last_touch":0.0,"focus_end":0.0,"favorite_spot":[],"snack_choice":0,"tastes":[0,0,0],"interactions":0,"first_day":Time.get_date_string_from_system(),"last_day":"","days":0,"dizziness":0.0,"fatigue":0.0,"body_weight":50.0,"last_outfit_change":0.0,"outfit_recent":[],"new_outfit":""},"legacy":{}}
+ return {"version":5,"events":[],"growth":Growth.fresh(),"short_term":[],"usage":{"requests":0,"tokens":0,"missing":0,"failures":0,"cancelled":0},"chat_settings":{"economy":false,"local_only":false,"global_hotkey":true,"auto_hide":90.0,"proactive_cooldown":900.0,"explore_interval":120.0,"exercise_interval":600.0,"quiet_start":23,"quiet_end":8},"props":{},"memories":[],"life_schema":1,"life":Life.fresh(),"gold":80,"food":8,"bond":0,"mood":85.0,"hunger":85.0,"energy":90.0,"personality":[0,0,0],"quiet":false,"last":Time.get_unix_time_from_system(),"playtime":0.0,"collections":{},"pet_diary":[],"owned":[],"wear":{"outfit":"","head":"","neck":"","brooch":""},"emotion":Emotion.fresh(),"pet":{"roam":true,"office":true,"edges":true,"whole_screen":true,"icons":true,"scale":1.0,"position":[],"sleep":false,"discoveries":0,"last_discovery":0.0,"snack_day":"","last_pet":0.0,"last_touch":0.0,"focus_end":0.0,"favorite_spot":[],"snack_choice":0,"tastes":[0,0,0],"interactions":0,"first_day":Time.get_date_string_from_system(),"last_day":"","days":0,"dizziness":0.0,"fatigue":0.0,"body_weight":50.0,"last_outfit_change":0.0,"outfit_recent":[],"new_outfit":""},"legacy":{}}
 func _ready():
  rng.randomize(); data=fresh()
  if FileAccess.file_exists("user://memory-deleted.json"):
@@ -70,8 +70,12 @@ func sanitize(old: Dictionary) -> Dictionary:
     if bucket!="":d.growth[bucket].erase(":".join(parts.slice(3)))
  d.memories=Memory.filter_deleted(Memory.clean(d.memories),deleted_memory_ids)
  d.short_term=d.short_term.filter(func(entry):return entry is Dictionary and entry.get("role") in ["user","assistant"] and entry.get("content") is String and str(entry.content).length()<=4000).slice(-12)
+ var usage=fresh().usage
+ for key in usage:usage[key]=int(clampf(numeric(d.usage.get(key),0),0,1e12))
+ d.usage=usage
  var chat_defaults=fresh().chat_settings
  for key in chat_defaults:
+  if key in ["economy","local_only"]:chat_defaults[key]=d.chat_settings.get(key,false)==true;continue
   if key=="global_hotkey":chat_defaults[key]=bool(d.chat_settings.get(key,true));continue
   chat_defaults[key]=clampf(numeric(d.chat_settings.get(key),chat_defaults[key]),0,23 if key in ["quiet_start","quiet_end"] else 86400)
  d.chat_settings=chat_defaults
