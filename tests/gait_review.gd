@@ -34,9 +34,9 @@ func _ready():
   for phase in range(24):
    for v in actors:
     v.pet_state=action;v.stride_phase=phase/24.0;v.prepare_sprite();v.queue_redraw()
-    if not "--raw" in OS.get_cmdline_user_args() and v.current_sprite.gait_frame!=phase-phase%2:failures+=1
+    if not "--raw" in OS.get_cmdline_user_args() and v.current_sprite.gait_frame!=phase:failures+=1
     var rect=v.current_sprite.rect
-    if v.current_sprite.flip!=(action=="sprint" and v.face<0) or not Rect2(0,0,216,252).encloses(rect):failures+=1
+    if v.current_sprite.flip!=((action=="sprint" or v.current_sprite.has("runner")) and v.face<0) or not Rect2(0,0,216,252).encloses(rect):failures+=1
    for i in range(outfits.size()):
     if action=="sprint" and not "--raw" in OS.get_cmdline_user_args() and View.Runner.IDS[actors[2*i].current_sprite.runner]!=outfits[i]:failures+=1
     var l=actors[2*i].current_sprite;var r=actors[2*i+1].current_sprite
@@ -65,6 +65,24 @@ func _ready():
   if v.stride_phase!=phase_before:failures+=1
   v.travel_speed=78;v._process(.25)
   if not is_equal_approx(v.stride_phase,.25):failures+=1
+ var sequence=Image.create(864,378,false,Image.FORMAT_RGBA8)
+ for k in range(24):
+  for v in actors:
+   v.pet_state="walk" if k<7 or k in [17,18] else "sprint" if k<17 else "idle"
+   v.travel_speed=78 if v.pet_state=="walk" else 165 if k<17 else 0
+   if k==0:
+    v.motion_time=0;v.stride_phase=0
+   var before=v.stride_phase
+   v._process(1.0/(20 if v.pet_state=="walk" else 24))
+   if k<19 and fposmod(v.stride_phase-before,1.0)>.1:failures+=1
+   if k==23 and v.current_sprite.has("runner"):failures+=1
+  await RenderingServer.frame_post_draw
+  if k in [19,20,21] and not actors[15].current_sprite.has("runner"):failures+=1
+  var tile=board.get_texture().get_image().get_region(Rect2i(1512,252,216,252))
+  if tile.get_used_rect().size.y<150:failures+=1
+  tile.resize(108,126,Image.INTERPOLATE_BILINEAR)
+  sequence.blit_rect(tile,Rect2i(0,0,108,126),Vector2i(k%8*108,int(k/8)*126))
+ sequence.save_png("user://transitions.png")
  strip.save_png("user://summer-cycle.png")
  print("GAIT_RESULT 14 outfits, 2 directions, 2 gaits, 24 phases, drag and release errors=",failures)
  get_tree().quit(int(failures>0))

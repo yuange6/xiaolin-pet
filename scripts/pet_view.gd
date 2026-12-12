@@ -16,7 +16,9 @@ var was_held=false
 const TRAVEL=["walk","jog","sprint","hurdle","circuit","flee","shelter","follow","float"]
 const LEFT_ROWS=["knit","stars","sakura","sailor","spring","summer","autumn","winter","velvet","noir","secret_fengguan","secret_moonlaurel"]
 var stride_sets={}
-static var cycle_bounds=JSON.parse_string(FileAccess.get_file_as_string("res://assets/life_actions/cycle_bounds.json"))
+var run_mix=-1.0
+var motion_time=0.0
+var stopping={}
 static var gait_offsets=JSON.parse_string(FileAccess.get_file_as_string("res://assets/life_actions/gait_offsets.json"))
 func gait_frames(id: String,left: bool,walk: bool) -> Dictionary:
  var key=id+str(left)+str(walk)
@@ -45,36 +47,9 @@ const Runner=preload("res://scripts/runner.gd")
 func gait_sprite(id: String):
  var walk=not dragging and pet_state in ["walk","shelter","follow"]
  if not "--raw" in OS.get_cmdline_user_args():
-  if not walk:
-   current_sprite=Runner.sprite(id,stride_phase,face)
-   return
-  var path="res://assets/life_actions/cycle_walk_%s.png"%["default" if id=="" else id]
-  if ResourceLoader.exists(path):
-   # Select clear foot contacts instead of mixing two shoe silhouettes.
-   var tick=int(stride_phase*12)%12
-   var phase=tick*2
-   var foot=int((tick+1)/3)%4
-   var leg=0
-   if id=="mint":leg=int(tick/2)*4
-   elif id=="":leg=[0,3,6,9][foot]
-   elif walk and face<0:leg=[0,6,18,12][foot]
-   elif id in ["sailor","spring","winter"]:leg=[0,6,12,6][foot]
-   else:leg=[0,6,18,12][foot]
-   var slot=leg+(0 if walk and face<0 else 24)
-   var key=path+":"+str(slot)
-   if not regions.has(key):
-    if not sheets.has(path):sheets[path]=load(path)
-    var b=cycle_bounds[path.get_file()][slot]
-    var box=Rect2(b[0],b[1],b[2],b[3])
-    var cell=Vector2(slot%8,int(slot/8))*Vector2(216,252)
-    var tile=AtlasTexture.new()
-    tile.atlas=sheets[path];tile.region=Rect2(cell+box.position,box.size)
-    regions[key]={"texture":tile,"rect":box,"flip":false,"gait_frame":leg}
-   current_sprite=regions[key].duplicate()
-   current_sprite.flip=false
-   current_sprite.gait_frame=phase
-   current_sprite.rect.position.y-=1.25*(1.0-cos(phase*TAU/12.0))
-   return
+  current_sprite=Runner.sprite(id,stride_phase,face)
+  current_sprite.pace=run_mix if run_mix>=0 else (0.0 if walk else 1.0)
+  return
  var gait=gait_frames(id,walk and face<0,walk)
  var frame=int(stride_phase*gait.poses.size())%gait.poses.size()
  var tex=gait.poses[frame]
@@ -160,21 +135,37 @@ func _process(dt):
  elapsed+=dt;state_clock+=dt
  var key=pet_state+":"+str(appearance.outfit)
  if key!=animation_key:
+  stopping={}
+  if pet_state=="idle" and animation_key.ends_with(":"+str(appearance.outfit)) and current_sprite.has("runner") and not current_sprite.has("held"):
+   stopping=current_sprite.duplicate()
   previous_sprite=current_sprite.duplicate();animation_key=key;state_clock=0
  animation.advance(key,dt)
  if dragging or pet_state=="drag" or pet_state in TRAVEL or previous_sprite.has("gait_frame") or previous_sprite.has("held"):
   previous_sprite={};animation.blend=1
  if dragging:
+  run_mix=-1.0
   if not was_held:held_clock=0
   held_clock+=dt
   var pace=clampf(travel_speed/420.0,0.0,1.0)
   stride_phase=fposmod(held_clock*.85,1.0) if not was_held else fposmod(stride_phase+dt*lerpf(.85,1.48,pace),1.0)
  elif pet_state in TRAVEL:
   var rate=travel_speed if travel_speed>=0 else (68.0 if pet_state=="walk" else 165.0)
-  stride_phase=fposmod(stride_phase+dt*rate/(78.0 if pet_state=="walk" else Runner.STRIDE),1.0)
- else:stride_phase=0.0
+  var goal=0.0 if pet_state in ["walk","shelter","follow"] else 1.0
+  run_mix=goal if run_mix<0 else move_toward(run_mix,goal,dt*5)
+  stride_phase=fposmod(stride_phase+dt*rate/lerpf(78,Runner.STRIDE,run_mix),1.0)
+ else:
+  stride_phase=0.0;run_mix=-1.0
  was_held=dragging
- prepare_sprite()
+ motion_time=motion_time+dt if pet_state in TRAVEL and not dragging else 0.0
+ if not stopping.is_empty() and state_clock<.13 and not dragging:
+  current_sprite=stopping.duplicate()
+  current_sprite.motion=stopping.get("motion",1.0)*(1-smoothstep(0,.13,state_clock))
+  previous_sprite={};animation.blend=1
+ else:
+  stopping={}
+  prepare_sprite()
+  if current_sprite.has("runner") and not dragging:
+   current_sprite.motion=smoothstep(0,.13,motion_time)
  var offset=Vector2.ZERO;var angle=0.0
  if pet_state in ["work","read","write","computer","think"]:offset.y=sin(elapsed*2)*.6
  if pet_state=="slack":angle=sin(elapsed*1.3)*.025
@@ -183,10 +174,12 @@ func _process(dt):
  elif pet_state=="roll":angle=sin(state_clock*2)*.14
  var pivot=Vector2(108,160);var fit=1.0
  if dragging:
-  angle=tilt+face*.065*sin(held_clock*6.0)
-  offset.y=-6+4*cos(held_clock*6)
+  angle=clampf(tilt*.62+face*.032*sin(held_clock*6.0),-.11,.11)
+  offset.y=-5+2*cos(held_clock*6)
+  pivot=Vector2(108,145)
  for sprite in [current_sprite,previous_sprite if animation.blend<1 else {}]:
   if sprite.is_empty():continue
+  if dragging and sprite.has("runner"):continue
   var bounds: Rect2=sprite.rect
   for point in [bounds.position,Vector2(bounds.end.x,bounds.position.y),bounds.end,Vector2(bounds.position.x,bounds.end.y)]:
    var relative=(point-pivot).rotated(angle)
@@ -275,7 +268,9 @@ func prepare_sprite():
   var variant=body_variant
   body_variant="normal"
   gait_sprite(id)
-  if dragging:current_sprite.held=true
+  if dragging:
+   current_sprite.held=true
+   current_sprite.rect=Rect2(12,43,192,198)
   body_variant=variant
   return
  var texture: Texture2D
@@ -326,6 +321,9 @@ func prepare_sprite():
     if standing!=null:reference=standing
  var envelope=full_envelope(id).max(reference.get_size()).max(texture.get_size())
  var factor=minf(200.0/envelope.y,190.0/envelope.x)
+ if daily.has(pet_state) and id in ["knit","stars","sakura","summer","autumn","velvet","noir"]:
+  # Smaller source cells in these daily sheets. Preserve seated/lying proportions.
+  factor=minf(factor*1.32,minf(194.0/texture.get_width(),199.0/texture.get_height()))
  if id=="" and pet_state=="read" and not dragging:factor=176.0/470.0
  var size=texture.get_size()*factor
  var bob=sin(elapsed*2)*1.1 if pet_state in ["sleep","hover","icon_watch","lie"] else sin(elapsed*4)*1.5 if pet_state=="drink" else 0.0
@@ -369,7 +367,7 @@ func _draw():
  if pet_state in ["float","hover","icon_watch","follow"]:
   var cloud=PackedVector2Array([Vector2(65,245),Vector2(87,236),Vector2(132,236),Vector2(153,245),Vector2(132,251),Vector2(87,251)])
   draw_colored_polygon(cloud,Color(.45,.82,1,.32)); draw_polyline(cloud,Color(.7,.94,1,.75),1)
- prepare_sprite()
+ if current_sprite.is_empty():prepare_sprite()
  var id=str(appearance.get("outfit",""))
  var blend=smoothstep(0,1,animation.blend)
  if blend<1 and not dragging:draw_sprite(previous_sprite,1-blend)
