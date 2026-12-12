@@ -53,33 +53,28 @@ func gait_sprite(id: String):
    var leg=0
    if id=="mint":leg=int(tick/2)*4
    elif id=="":leg=[0,3,6,9][foot]
-   elif face<0:leg=[0,6,18,12][foot]
+   elif walk and face<0:leg=[0,6,18,12][foot]
    elif id in ["sailor","spring","winter"]:leg=[0,6,12,6][foot]
    else:leg=[0,6,18,12][foot]
-   var slot=leg+(0 if face<0 else 24)
+   var slot=leg+(0 if walk and face<0 else 24)
    var key=path+":"+str(slot)
    if not regions.has(key):
     if not sheets.has(path):sheets[path]=load(path)
     var b=cycle_bounds[path.get_file()][slot]
     var box=Rect2(b[0],b[1],b[2],b[3])
-    var initial=cycle_bounds[path.get_file()][0 if face<0 else 24]
-    box=box.merge(Rect2(initial[0],initial[1],initial[2],initial[3])).merge(Rect2(24,128,168,76))
     var cell=Vector2(slot%8,int(slot/8))*Vector2(216,252)
     var tile=AtlasTexture.new()
     tile.atlas=sheets[path];tile.region=Rect2(cell+box.position,box.size)
     regions[key]={"texture":tile,"rect":box,"flip":false,"gait_frame":leg}
    current_sprite=regions[key].duplicate()
-   var rig=preload("res://scripts/arm_cycle.gd").pose(id,face<0,walk,phase)
-   rig.origin=Vector2(slot%8*216,int(slot/8)*252)
-   rig.reference=Vector2(0,0 if face<0 else 756)
-   current_sprite.rig=rig
+   current_sprite.flip=not walk and face<0
    current_sprite.gait_frame=phase
    if walk:current_sprite.rect.position.y-=1.25*(1.0-cos(phase*TAU/12.0))
    if not walk and id!="mint":
     var lift=2.5*(1.0-cos(phase*TAU/12.0))
     current_sprite.rect.position.y-=lift
    return
- var gait=gait_frames(id,face<0,walk)
+ var gait=gait_frames(id,walk and face<0,walk)
  var frame=int(stride_phase*gait.poses.size())%gait.poses.size()
  var tex=gait.poses[frame]
  var size=tex.get_size()*gait.fit
@@ -88,10 +83,10 @@ func gait_sprite(id: String):
  if id=="" or (id=="mint" and not walk):top=246-gait.extent.y*gait.fit
  if id=="mint":
   # Align the forehead rather than the animated tail or extended shoes.
-  var anchors=([.33,.29,.29,.34,.29,.29] if face<0 else [.75,.69,.68,.74,.72,.68]) if walk else ([.20,.16,.15,.20,.16,.15] if face<0 else [.74,.78,.70,.74,.79,.70])
-  x=clampf(108+face*24-size.x*anchors[frame],8,208-size.x)
+  var anchors=([.33,.29,.29,.34,.29,.29] if face<0 else [.75,.69,.68,.74,.72,.68]) if walk else [.74,.78,.70,.74,.79,.70]
+  x=clampf(108+(face if walk else 1)*24-size.x*anchors[frame],8,208-size.x)
  x=clampf(x+float(gait.offsets[frame]),8,208-size.x)
- current_sprite={"texture":tex,"rect":Rect2(Vector2(x,top),size),"flip":false,"gait_frame":frame}
+ current_sprite={"texture":tex,"rect":Rect2(Vector2(x,top),size),"flip":not walk and face<0,"gait_frame":frame}
 const Catalog=preload("res://scripts/catalog.gd")
 var frames: Array=[]
 var appearance={"outfit":"","head":"","neck":"","brooch":""}
@@ -148,7 +143,15 @@ func portrait_texture(id: String) -> Texture2D:
 func _ready():
  origin=position
  # Suppress faint rectangular matte left around older outfit textures.
- var matte=preload("res://scripts/arms.gdshader")
+ var matte=Shader.new()
+ matte.code="""shader_type canvas_item;
+ varying vec4 tint;
+ void vertex() { tint = COLOR; }
+ void fragment() {
+  vec4 pixel = texture(TEXTURE, UV);
+  pixel.a *= smoothstep(0.14, 0.38, pixel.a);
+  COLOR = pixel * tint;
+ }"""
  var skin=ShaderMaterial.new()
  skin.shader=matte
  material=skin
@@ -179,7 +182,7 @@ func _process(dt):
  elif pet_state=="roll":angle=sin(state_clock*2)*.14
  var pivot=Vector2(108,160);var fit=1.0
  if dragging:
-  angle=tilt+.065*sin(held_clock*6.0)
+  angle=tilt+face*.065*sin(held_clock*6.0)
   offset.y=-6+4*cos(held_clock*6)
  for sprite in [current_sprite,previous_sprite if animation.blend<1 else {}]:
   if sprite.is_empty():continue
@@ -364,10 +367,6 @@ func _draw():
   draw_colored_polygon(cloud,Color(.45,.82,1,.32)); draw_polyline(cloud,Color(.7,.94,1,.75),1)
  prepare_sprite()
  var id=str(appearance.get("outfit",""))
- if current_sprite.has("rig"):
-  for key in current_sprite.rig:
-   if key!="stride":material.set_shader_parameter(key,current_sprite.rig[key])
- else:material.set_shader_parameter("swing",-1.0)
  var blend=smoothstep(0,1,animation.blend)
  if blend<1 and not dragging:draw_sprite(previous_sprite,1-blend)
  draw_sprite(current_sprite,blend if not previous_sprite.is_empty() and not dragging else 1.0)

@@ -30,14 +30,11 @@ func _ready():
    for v in actors:
     v.pet_state=action;v.stride_phase=phase/24.0;v.prepare_sprite();v.queue_redraw()
     if not "--raw" in OS.get_cmdline_user_args() and v.current_sprite.gait_frame!=phase-phase%2:failures+=1
-    if v.current_sprite.has("rig"):
-     var rig=v.current_sprite.rig
-     var dx=(rig.arm_target.x-rig.shoulder.x)*v.face
-     if (phase==0 and dx>=0) or (phase==12 and dx<=0):failures+=1
     var rect=v.current_sprite.rect
-    if v.current_sprite.flip or not Rect2(0,0,216,252).encloses(rect):failures+=1
+    if v.current_sprite.flip!=(action=="sprint" and v.face<0) or not Rect2(0,0,216,252).encloses(rect):failures+=1
    for i in range(outfits.size()):
-    if actors[2*i].current_sprite.texture==actors[2*i+1].current_sprite.texture:failures+=1
+    var l=actors[2*i].current_sprite;var r=actors[2*i+1].current_sprite
+    if action=="sprint" and (l.rect!=r.rect or l.texture.region!=r.texture.region or l.texture.atlas!=r.texture.atlas):failures+=1
    await RenderingServer.frame_post_draw
    var img=board.get_texture().get_image()
    img.save_png("user://audit-%s-%02d.png"%[action,phase])
@@ -47,10 +44,9 @@ func _ready():
      if sub.get_used_rect().size.y<80:failures+=1
  for v in actors:
   v.pet_state="drag";v.dragging=true;v._process(.05)
-  var held=v.current_sprite.texture
   var first=v.current_sprite.gait_frame
   v.face=-v.face;v.pose.y=3;v._process(.12)
-  if held==v.current_sprite.texture or not v.current_sprite.has("held"):failures+=1
+  if v.current_sprite.flip!=(v.face<0) or not v.current_sprite.has("held"):failures+=1
   v._process(.31)
   if first==v.current_sprite.gait_frame:failures+=1
   v.pet_state="idle";v.dragging=false;v._process(.02)
