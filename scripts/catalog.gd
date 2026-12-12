@@ -1,6 +1,7 @@
 class_name PetCatalog
 extends RefCounted
 const OUTFITS=[
+ {"id":"mint","name":"薄荷雏菊茶裙","file":"mint","kind":"outfit","season":"spring","style":"fresh","hair":"雏菊缎带卷发"},
  {"id":"knit","name":"奶霜针织裙","file":"knit","kind":"outfit","season":"winter","style":"cozy","hair":"原装长卷发"},
  {"id":"stars","name":"星夜披风","file":"stars","kind":"outfit","season":"winter","style":"cool","hair":"原装长卷发"},
  {"id":"sakura","name":"樱雪小和服","file":"sakura","kind":"outfit","season":"spring","style":"sweet","hair":"原装长卷发"},

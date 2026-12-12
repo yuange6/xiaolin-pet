@@ -4,6 +4,7 @@ const AttachedPanel=preload("res://scripts/pet_panel.gd")
 const Memory=preload("res://scripts/memory.gd")
 var app
 var panel
+var hotkey_status: Label
 var query=""
 var memory_kind="all"
 func _init(owner):app=owner
@@ -19,6 +20,8 @@ func begin(page: String,caption: String):
 func tick():
  if not visible():return
  if app.probe_fullscreen or app.pet_drag:hide();return
+ if panel.page=="settings" and is_instance_valid(hotkey_status):
+  hotkey_status.text="快捷键已关闭" if not Save.data.chat_settings.global_hotkey else "正在连接桌面…" if not app.probe_ok else "快捷键已就绪" if app.hotkey_available else "快捷键不可用，可能已被占用。可右键打开聊天。"
  panel.follow(app.pet.pos,app.pet.scale_factor,app.pet.current_area)
 func overview():
  begin("overview","今天也在你身边")
@@ -48,6 +51,12 @@ func wardrobe():
  panel.action("原来的裙装",func():wear(""),grid)
  for item in app.Catalog.all_items():
   var owned=item.id in Save.data.owned
+  if item.id=="mint" and not owned:
+   panel.action("领取薄荷茶裙",func():
+    if "mint" not in Save.data.owned:Save.data.owned.append("mint")
+    wear("mint")
+   ,grid)
+   continue
   if item in app.Catalog.HIDDEN_OUTFITS and not owned:continue
   var button=panel.action(item.name+(" ✓" if Save.data.wear.outfit==item.id else "" if owned else " · 未拾获"),func():wear(item.id),grid);button.disabled=not owned
  panel.line("精选配饰已融入春装、冬装与水手服原画，不再单独叠戴。",13)
@@ -153,6 +162,7 @@ func settings():
  var toggles=panel.grid()
  for pair in [["自由散步",10,Save.data.pet.roam],["办公避让",11,Save.data.pet.office],["窗口散步",12,Save.data.pet.edges],["整屏巡游",18,Save.data.pet.whole_screen],["图标互动",19,Save.data.pet.icons],["勿扰",13,Save.data.quiet]]:panel.action(pair[0]+(" ✓" if pair[2] else ""),func():app.pet_action(pair[1]);settings(),toggles)
  var hotkey=CheckBox.new();hotkey.text="聊天快捷键 Ctrl+Alt+L";hotkey.button_pressed=Save.data.chat_settings.global_hotkey;panel.box.add_child(hotkey);hotkey.toggled.connect(func(value):Save.data.chat_settings.global_hotkey=value;Save.write_save();app.stop_helper();app.start_helper())
+ hotkey_status=panel.line("")
  for pair in [["气泡收起秒数，0 为常驻","auto_hide",0,600],["主动交流最短间隔（秒）","proactive_cooldown",60,7200],["自主探索间隔（秒）","explore_interval",30,7200],["自主运动间隔（秒）","exercise_interval",120,7200],["免打扰开始小时","quiet_start",0,23],["免打扰结束小时","quiet_end",0,23]]:
   panel.line(pair[0],13);var spin=SpinBox.new();spin.min_value=pair[2];spin.max_value=pair[3];spin.step=1;spin.value=Save.data.chat_settings[pair[1]];panel.box.add_child(spin);spin.value_changed.connect(func(value):Save.data.chat_settings[pair[1]]=value;Save.write_save())
  panel.action("备份存档",func():backup(false));panel.action("恢复存档",func():backup(true));panel.action("聊天历史",history);panel.action("找回小凛",func():app.pet_action(16);hide())

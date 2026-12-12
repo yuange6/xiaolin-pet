@@ -1,0 +1,114 @@
+{
+  "source": "exec-0892f245-8048-4c99-8dae-aedb9cde70ee.png",
+  "source_sha256": "8f32067c54036d87785692adf9cc3d09f3d333403e3212067391c69929892397",
+  "columns": 3,
+  "rows": 2,
+  "cell_size": [
+    512,
+    512
+  ],
+  "cells": [
+    {
+      "index": 0,
+      "source_bounds": [
+        129,
+        16,
+        421,
+        472
+      ],
+      "packed_bounds": [
+        110,
+        48,
+        292,
+        456
+      ],
+      "opaque_pixels": 92632,
+      "rgb_unchanged": true
+    },
+    {
+      "index": 1,
+      "source_bounds": [
+        600,
+        54,
+        902,
+        469
+      ],
+      "packed_bounds": [
+        617,
+        89,
+        302,
+        415
+      ],
+      "opaque_pixels": 84766,
+      "rgb_unchanged": true
+    },
+    {
+      "index": 2,
+      "source_bounds": [
+        1100,
+        20,
+        1377,
+        469
+      ],
+      "packed_bounds": [
+        1141,
+        55,
+        277,
+        449
+      ],
+      "opaque_pixels": 87354,
+      "rgb_unchanged": true
+    },
+    {
+      "index": 3,
+      "source_bounds": [
+        127,
+        518,
+        425,
+        979
+      ],
+      "packed_bounds": [
+        107,
+        555,
+        298,
+        461
+      ],
+      "opaque_pixels": 96079,
+      "rgb_unchanged": true
+    },
+    {
+      "index": 4,
+      "source_bounds": [
+        604,
+        524,
+        897,
+        979
+      ],
+      "packed_bounds": [
+        621,
+        561,
+        293,
+        455
+      ],
+      "opaque_pixels": 93016,
+      "rgb_unchanged": true
+    },
+    {
+      "index": 5,
+      "source_bounds": [
+        1087,
+        587,
+        1442,
+        969
+      ],
+      "packed_bounds": [
+        1102,
+        634,
+        355,
+        382
+      ],
+      "opaque_pixels": 85007,
+      "rgb_unchanged": true
+    }
+  ]
+}

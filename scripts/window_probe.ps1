@@ -97,6 +97,7 @@ while(Get-Process -Id $ParentPid -ErrorAction SilentlyContinue){
  try {
   if(((Get-Date)-$lastIcons).TotalSeconds -ge 3){$icons=Read-DesktopIcons;$lastIcons=Get-Date}
   $snapshot=[FrostWindows]::Scan($ParentPid)|ConvertFrom-Json
+  $snapshot|Add-Member -NotePropertyName source_pid -NotePropertyValue $PID
   $snapshot|Add-Member -NotePropertyName icons -NotePropertyValue @($icons)
   $snapshot|Add-Member -NotePropertyName chat_hotkey -NotePropertyValue ([FrostChatHotkey]::Poll())
   $snapshot|Add-Member -NotePropertyName hotkey_available -NotePropertyValue ([FrostChatHotkey]::Enabled)

@@ -42,7 +42,7 @@ func atlas(texture: Texture2D,cell: Rect2,key: String) -> AtlasTexture:
  var result=AtlasTexture.new(); result.atlas=texture; result.region=Rect2(cell.position+bounds.position,bounds.size)
  regions[key]=result; return result
 func outfit_frame(id: String,index: int) -> AtlasTexture:
- if body_variant=="normal":
+ if body_variant=="normal" or not ResourceLoader.exists("res://assets/"+id+".png"):
   var full=full_frame(id,index)
   if full!=null:return full
  var key=id if body_variant=="normal" else id+"_"+body_variant
@@ -61,7 +61,21 @@ func portrait_texture(id: String) -> Texture2D:
  if Catalog.slot(id)=="outfit": return outfit_frame(id,0)
  var detail=Catalog.detail(id)
  return outfit_frame(str(detail.outfit),0) if not detail.is_empty() else null
-func _ready():origin=position
+func _ready():
+ origin=position
+ # Suppress faint rectangular matte left around older outfit textures.
+ var matte=Shader.new()
+ matte.code="""shader_type canvas_item;
+ varying vec4 tint;
+ void vertex() { tint = COLOR; }
+ void fragment() {
+  vec4 pixel = texture(TEXTURE, UV);
+  pixel.a *= smoothstep(0.14, 0.38, pixel.a);
+  COLOR = pixel * tint;
+ }"""
+ var skin=ShaderMaterial.new()
+ skin.shader=matte
+ material=skin
 func _process(dt):
  elapsed+=dt;state_clock+=dt
  var key=pet_state+":"+str(appearance.outfit)
@@ -108,6 +122,12 @@ func prepared_frame(texture: Texture2D,path: String,index: int,columns: int,cell
  if index>=0 and index<cells.size():
   var b=cells[index].get("packed_bounds",[])
   if b.size()==4:
+   if metadata.get("free_layout",false):
+    var sprite=AtlasTexture.new()
+    sprite.atlas=texture
+    sprite.region=Rect2(b[0],b[1],b[2],b[3]).grow(4).intersection(Rect2(Vector2.ZERO,texture.get_size()))
+    regions[cache_key]=sprite
+    return sprite
    var cell_origin=Vector2(index%columns,int(index/columns))*cell
    var bounds=Rect2(Vector2(float(b[0]),float(b[1]))-cell_origin,Vector2(float(b[2]),float(b[3]))).grow(3).intersection(Rect2(Vector2.ZERO,cell))
    var result=AtlasTexture.new();result.atlas=texture;result.region=Rect2(cell_origin+bounds.position,bounds.size)
@@ -132,7 +152,13 @@ func life_frame(id: String,index: int) -> AtlasTexture:
 const SEQUENCES={
  "talk": ["talk", .11, true],
  "drink": ["drink", .48, false],
- "sleepy": ["wake", .40, false],
+ "wake": ["wake", .40, false],
+ "sleepy": ["tired", .45, false],
+ "winded": ["tired", .35, false],
+ "lie": ["rest", .50, false],
+ "greet": ["wave", .20, false],
+ "catch_ball": ["catch", .16, false],
+ "walk": ["walk", .17, true],
  "feed": ["eat", .40, false],
  "jumping": ["jump", .25, true],
 }
@@ -164,6 +190,10 @@ func prepare_sprite():
    elif pet_state in ["groom","wash"]:extra=5
    elif pet_state in ["ear","look","icon_watch","think","talk"]:extra=6
    elif pet_state=="tail":extra=7
+  if id=="mint":
+   if pet_state in ["jog","sprint","flee"]:texture=full_frame(id,28 if int(state_clock*9)%2==0 else 6)
+   elif pet_state=="greet":texture=full_frame(id,29 if int(state_clock*5)%2==0 else 15)
+   elif pet_state=="sit":texture=full_frame(id,30)
   if texture==null:texture=extra_frame(id,extra) if extra>=0 else outfit_frame(id,index)
   reference=outfit_frame(id,0)
  else:
@@ -206,7 +236,6 @@ func draw_sprite(sprite: Dictionary,alpha=1.0):
  var region=texture.region if texture is AtlasTexture else Rect2(Vector2.ZERO,texture.get_size())
  var key=str(texture.get_instance_id())+":"+str(rect)+":"+str(snappedf(body_weight,.2))+":"+str(shift)
  if not mesh_cache.has(key):
-  if mesh_cache.size()>128:mesh_cache.clear()
   var vertices=PackedVector2Array();var uv=PackedVector2Array();var indices=PackedInt32Array()
   for y in range(9):
    for x in range(9):
@@ -219,6 +248,8 @@ func draw_sprite(sprite: Dictionary,alpha=1.0):
  draw_mesh(mesh_cache[key],source,Transform2D.IDENTITY,Color(1,1,1,alpha))
  draw_set_transform(Vector2.ZERO)
 func _draw():
+ # Release old meshes only before submitting either layer of a crossfade.
+ if mesh_cache.size()>=128:mesh_cache.clear()
  if frames.is_empty(): return
  if pet_state in ["float","hover","icon_watch","follow"]:
   var cloud=PackedVector2Array([Vector2(65,245),Vector2(87,236),Vector2(132,236),Vector2(153,245),Vector2(132,251),Vector2(87,251)])

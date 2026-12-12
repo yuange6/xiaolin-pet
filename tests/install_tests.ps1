@@ -1,6 +1,14 @@
 param([Parameter(Mandatory=$true)][string]$WorkDir)
 $ErrorActionPreference='Stop'
 $project=Split-Path -Parent $PSScriptRoot
+$rejected=$false
+try {
+ & (Join-Path $project 'install.ps1') -LocalZip (Join-Path $WorkDir 'missing.zip') -InstallDir (Join-Path $WorkDir 'missing-install') -NoShortcuts -NoLaunch
+} catch {
+ if ($_.Exception.Message -notmatch 'missing.zip') { throw }
+ $rejected=$true
+}
+if (-not $rejected) { throw 'Missing local archive was accepted' }
 $stage=Join-Path $WorkDir 'fixture'
 $target=Join-Path $WorkDir 'installed'
 New-Item -ItemType Directory -Path (Join-Path $stage 'personality') -Force | Out-Null
@@ -23,4 +31,4 @@ if((Get-Content -LiteralPath (Join-Path $target 'personality/identity.md') -Raw)
 if((Get-Content -LiteralPath (Join-Path $target 'deepseek-key.dpapi') -Raw).Trim() -ne 'synthetic sentinel'){throw 'User data changed'}
 if(-not (Test-Path -LiteralPath (Join-Path $target 'personality/new-module.json'))){throw 'New module not installed'}
 if((Get-Content -LiteralPath (Join-Path $target 'XiaolinPet.exe') -Raw).Trim() -ne 'installer test fixture v2'){throw 'Binary not updated'}
-Write-Output 'INSTALLER_FIXTURE_RESULT 4/4'
+Write-Output 'INSTALLER_FIXTURE_RESULT 5/5'

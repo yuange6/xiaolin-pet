@@ -30,6 +30,10 @@ func run():
  check(food_button!=null,"食物选择器可直接操作")
  if food_button!=null:food_button.pressed.emit()
  check(app.pet.state=="feed" and Save.data.food==7 and not app.interactions.visible(),"选择食物后原桌宠实际进食并收起面板")
+ app.wardrobe();await get_tree().process_frame
+ var gift=find_button(app.interactions.panel,"领取薄荷茶裙")
+ if gift!=null:gift.pressed.emit()
+ check(Save.data.wear.outfit=="mint" and "mint" in Save.data.owned,"领取新装并立即穿上")
  Save.data.owned.append("spring");app.wardrobe();await get_tree().process_frame
  app.interactions.wear("spring")
  check(Save.data.wear.outfit=="spring" and app.view.get_instance_id()==body_id and not app.interactions.visible(),"换装作用于同一本体，没有角色替身")

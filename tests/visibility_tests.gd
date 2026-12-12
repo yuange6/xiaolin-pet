@@ -11,7 +11,7 @@ func run():
   for column in range(COUNTS[row]):frames.append(load("res://assets/character/%d_%d.png"%[row,column]))
   view.frames.append(frames)
  add_child(view);view.set_process(false)
- var states=["idle","sleep","walk","pet","feed","stretch","groom","look","tail","read","write","computer","wash","drink","yawn","wake","lie","rope","aerobic","roll","sleepy","hover","dizzy","caught"]
+ var states=["idle","sleep","walk","pet","feed","stretch","groom","look","tail","read","write","computer","wash","drink","yawn","wake","lie","rope","aerobic","roll","sleepy","hover","dizzy","caught","greet","jog","sprint","winded","catch_ball","jumping","talk"]
  var outfits=[""]
  for item in preload("res://scripts/catalog.gd").all_items():
   if item.kind=="outfit":outfits.append(item.id)

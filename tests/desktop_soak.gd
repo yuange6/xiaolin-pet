@@ -22,7 +22,7 @@ func _process(dt):
   phase=current;phases+=1;app.exercise.stop(app.pet);app.exercise_pending=false
   if is_instance_valid(app.bubble):app.bubble.dismiss()
   app.world.hide_all();app.set_life_mode("free");Save.data.quiet=false
-  var outfit=app.Catalog.OUTFITS[int(elapsed/phase_seconds)%10].id;Save.data.wear.outfit=outfit
+  var outfit=app.Catalog.OUTFITS[int(elapsed/phase_seconds)%app.Catalog.OUTFITS.size()].id;Save.data.wear.outfit=outfit
   match phase:
    0:app.pet.change("sit",130);Save.data.quiet=true
    1:Save.data.energy=80;Save.data.pet.fatigue=0;Save.data.life.thirst=80;app.invite_exercise("jog")

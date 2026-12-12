@@ -63,7 +63,7 @@ var hotkey_serial=0
 var hotkey_available=false
 var probe_ok=false
 var probe_work={}
-var previous_idle=0.0
+var previous_idle=-1.0
 var continuous_work=0.0
 var probe_idle=999.0
 var saved_window_position=Vector2i(60,60)
@@ -97,6 +97,14 @@ func _ready():
    var prefix="res://assets/life_actions/"+("default" if outfit=="" else outfit)
    var path=prefix+("_full" if ResourceLoader.exists(prefix+"_full.png") else "_daily")
    var exists=ResourceLoader.exists(path+".png") and FileAccess.file_exists(path+".qc.json");print("PACKAGE_ACTION_ART "+str(outfit)+" "+str(exists));valid=valid and exists
+  for action in ["blink","talk","drink","eat","jump","wake","walk","wave","rest","tired","catch"]:
+   var path="res://assets/life_actions/sequence_"+action
+   var ok=ResourceLoader.exists(path+".png") and FileAccess.file_exists(path+".qc.json")
+   if ok:
+    var info=JSON.parse_string(FileAccess.get_file_as_string(path+".qc.json"))
+    ok=info is Dictionary and info.get("cells",[]).size()==6
+   print("PACKAGE_SEQUENCE ",action," ",ok)
+   valid=valid and ok
   print("PACKAGE_VERIFY "+str(valid));get_tree().quit(0 if valid else 1);return
  font=load("res://assets/font.ttc")
  for r in range(COUNTS.size()):
@@ -270,7 +278,7 @@ func _process(dt: float):
    var change=Save.maybe_change_outfit(Time.get_unix_time_from_system(),int(date.month),int(date.hour))
    if change.changed: pet.change("groom",2.5);pet_reward_sparkle=1.8
   Emotion.tick(Save.data.emotion,minf(dt,.2),Save.data,pet.state in ["sit","sleep","hover"],Save.data.quiet)
-  view.pose=pet.frame_info();view.pet_state="think" if is_instance_valid(bubble) and bubble.visible and bubble.busy else "talk" if is_instance_valid(bubble) and bubble.visible and not bubble.paused and bubble.shown<bubble.full_reply.length() else pet.state;view.appearance=Save.data.wear;view.body_variant=body_variant();view.body_weight=float(Save.data.pet.body_weight);view.face=pet.direction;view.emotion=Emotion.tag(Save.data.emotion);view.dragging=pet_drag;view.tilt=drag_tilt;view.landing=pet.landing_time;view.sparkle=pet_reward_sparkle;view.dizziness=float(Save.data.pet.dizziness)
+  view.pose=pet.frame_info();view.pet_state="think" if is_instance_valid(bubble) and bubble.visible and bubble.busy else "talk" if is_instance_valid(bubble) and bubble.visible and not bubble.paused and bubble.shown<bubble.full_reply.length() else "catch_ball" if pet.state=="play" and is_instance_valid(world) and world.last_toy=="ball" and world.waiting_for_throw and world.game else pet.state;view.appearance=Save.data.wear;view.body_variant=body_variant();view.body_weight=float(Save.data.pet.body_weight);view.face=pet.direction;view.emotion=Emotion.tag(Save.data.emotion);view.dragging=pet_drag;view.tilt=drag_tilt;view.landing=pet.landing_time;view.sparkle=pet_reward_sparkle;view.dizziness=float(Save.data.pet.dizziness)
  queue_redraw()
  if "--capture" in OS.get_cmdline_user_args() and time>5 and not screen_shot:
   screen_shot=true
@@ -475,6 +483,7 @@ func update_probe(dt: float):
  if parser.parse(FileAccess.get_file_as_string("user://desktop_windows.json"))!=OK:return
  var parsed=parser.data
  if not parsed is Dictionary or not parsed.get("utc",null) is float: return
+ if int(parsed.get("source_pid",-1))!=helper_pid:return
  var age=Time.get_unix_time_from_system()-float(parsed.utc)
  if age< -2 or age>3: return
  probe_ok=true
@@ -488,10 +497,10 @@ func update_probe(dt: float):
  var serial=int(parsed.get("chat_hotkey",0))
  if serial>hotkey_serial and not bool(parsed.get("fullscreen",false)) and Save.data.chat_settings.global_hotkey:call_deferred("open_bubble")
  hotkey_serial=serial
- previous_idle=probe_idle
  probe_idle=maxf(0,float(parsed.get("idle",999)));
  if previous_idle>300 and probe_idle<3:
   Save.record_event("return",{});pet_say(Save.Dialogue.line("greetings",Save.data))
+ previous_idle=probe_idle
  probe_fullscreen=bool(parsed.get("fullscreen",false)); probe_work=parsed.get("foreground",{}) if parsed.get("foreground",{}) is Dictionary else {}
 func update_desktop(dt: float):
  Engine.max_fps=5 if probe_fullscreen else 60 if pet_drag or (is_instance_valid(mini_game) and mini_game.visible) or (is_instance_valid(world) and world.game) else 30 if pet.state in ["walk","jog","sprint","float","follow","flee","play","shelter"] or not pet.grounded else 12 if pet.state=="sleep" else 20
@@ -576,7 +585,7 @@ func start_helper():
  helper_pid=OS.create_process("powershell.exe",arguments,false)
 func stop_helper():
  if helper_pid>0: OS.kill(helper_pid); helper_pid=-1
- pet_platforms=[]; probe_ok=false
+ pet_platforms=[]; probe_ok=false; previous_idle=-1.0;hotkey_available=false
 
 func open_bubble():
  interactions.hide()

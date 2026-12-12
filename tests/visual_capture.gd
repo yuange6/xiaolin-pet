@@ -11,16 +11,17 @@ func _ready():
   for i in range(COUNTS[row]): items.append(load("res://assets/character/%d_%d.png"%[row,i]))
   frames.append(items)
  var board=SubViewport.new()
- board.size=Vector2i(216*5,252*4)
+ board.size=Vector2i(216*5,252*6)
  board.transparent_bg=true
  board.render_target_update_mode=SubViewport.UPDATE_ALWAYS
  add_child(board)
- for i in range(Catalog.OUTFITS.size()):
+ for i in range(Catalog.all_items().size()):
   for mood in range(2):
    var actor=View.new()
    actor.frames=frames
-   actor.appearance={"outfit":Catalog.OUTFITS[i].id,"head":"","neck":"","brooch":""}
+   actor.appearance={"outfit":Catalog.all_items()[i].id,"head":"","neck":"","brooch":""}
    actor.body_variant="fed" if mood==0 else "hungry"
+   actor.body_weight=80 if mood==0 else 20
    actor.pet_state="idle"
    actor.emotion="comfort" if weight_mode else "anger" if mood==0 else "sadness"
    actor.position=Vector2((i%5)*216,(i/5*2+mood)*252)

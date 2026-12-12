@@ -56,7 +56,7 @@ func run():
  for i in range(120):Emotion.tick(emotions,1,hungry,true,false)
  check(emotions.sadness<sad,"需求满足后情绪恢复")
  emotions=Emotion.fresh();check(Emotion.tag(emotions)=="comfort","平稳相处是安心快乐")
- check(Catalog.OUTFITS.size()==10 and Catalog.ACCESSORIES.size()==3,"10套服装与3个融入原画的配饰造型")
+ check(Catalog.OUTFITS.size()==11 and Catalog.ACCESSORIES.size()==3,"11套服装与3个融入原画的配饰造型")
  var save=get_node("/root/Save");var original=save.data.duplicate(true);save.data=save.fresh()
  var first=save.pet_discovery(.1);check(first.ok and first.cosmetic and Catalog.slot(first.id)=="outfit","服装随机拾获")
  check(not save.pet_discovery(.1).ok,"发现奖励冷却")
