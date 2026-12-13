@@ -88,7 +88,7 @@ try {
     if ($LocalZip -and (Test-Path -LiteralPath $LocalZip)) {
         Copy-Item -LiteralPath $LocalZip -Destination $zip -Force
     } else {
-        Info "正在下载安装包（约 136 MB），请稍候..."
+        Info "正在下载安装包，请稍候..."
         Invoke-WebRequest -Uri $DownloadUrl -OutFile $zip -UseBasicParsing
         Ok "下载完成"
     }
@@ -97,7 +97,10 @@ try {
     $expected = @{}
     if ($SumUrl) {
         try {
-            $sumText = (Invoke-WebRequest -Uri $SumUrl -UseBasicParsing).Content
+            # GitHub may serve .txt assets as application/octet-stream.
+            $sumFile = Join-Path $tmp 'SHA256SUMS.txt'
+            Invoke-WebRequest -Uri $SumUrl -UseBasicParsing -OutFile $sumFile
+            $sumText = [System.IO.File]::ReadAllText($sumFile, [System.Text.Encoding]::UTF8)
             foreach ($line in ($sumText -split "`r?`n")) {
                 if ($line -match '^\s*([0-9a-fA-F]{64})\s+(.+?)\s*$') {
                     $expected[$Matches[2].Trim().TrimStart('*')] = $Matches[1].ToLowerInvariant()
