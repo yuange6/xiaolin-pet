@@ -92,15 +92,19 @@ var pending_feed_mtime=0
 func _ready():
  if "--verify-package" in OS.get_cmdline_user_args() or "--verify-package" in OS.get_cmdline_args():
   var valid=true
-  for path in ["res://assets/life_actions/cycle_bounds.json","res://config/life.json","res://personality/identity.md","res://personality/character_traits.json","res://personality/local_dialogue/greetings.json","res://scripts/window_probe.ps1","res://bridge/recycle.ps1"]:
+  for path in ["res://config/life.json","res://personality/identity.md","res://personality/character_traits.json","res://personality/local_dialogue/greetings.json","res://scripts/window_probe.ps1","res://bridge/recycle.ps1"]:
    var exists=FileAccess.file_exists(path);print("PACKAGE_RESOURCE "+path+" "+str(exists));valid=valid and exists
   for name in ["identity.json","personality.json","speaking_style.json","preferences.json","core_values.md","speaking_style.md","boundaries.md","relationship_rules.md","world_view.md","self_awareness.md","user_relationship.md","interaction_rules.md","food_preferences.json","emotional_rules.json","behavior_preferences.json","interests.json","daily_habits.json","growth_rules.json","dialogue_examples.json"]:
    var exists=FileAccess.file_exists("res://personality/"+name);print("PACKAGE_PERSONALITY "+name+" "+str(exists));valid=valid and exists
   for name in ["greetings","happiness","sadness","boredom","sleep","exercise","eating","working","slacking","affection","curiosity","complaints","random_thoughts"]:
    valid=valid and FileAccess.file_exists("res://personality/local_dialogue/"+name+".json")
+  for asset in ["motion/front","motion/side","motion/beats","motion/airborne","life_actions/turn","life_actions/runner_bodies","life_actions/runner_accessories"]:
+   var loaded=load("res://assets/"+asset+".png")
+   var usable=loaded is Texture2D and loaded.get_width()>=700
+   print("PACKAGE_MOTION ",asset," ",usable)
+   valid=valid and usable
   for outfit in [""]+Catalog.all_items().map(func(item):return item.id):
-   valid=valid and ResourceLoader.exists("res://assets/life_actions/cycle_walk_%s.png"%("default" if outfit=="" else outfit))
-   if outfit=="mint":valid=valid and ResourceLoader.exists("res://assets/life_actions/cycle_sprint_mint.png")
+   valid=valid and outfit in View.Runner.IDS
    var prefix="res://assets/life_actions/"+("default" if outfit=="" else outfit)
    var path=prefix+("_full" if ResourceLoader.exists(prefix+"_full.png") else "_daily")
    var exists=ResourceLoader.exists(path+".png") and FileAccess.file_exists(path+".qc.json");print("PACKAGE_ACTION_ART "+str(outfit)+" "+str(exists));valid=valid and exists
@@ -336,6 +340,8 @@ func _process(dt: float):
    var change=Save.maybe_change_outfit(Time.get_unix_time_from_system(),int(date.month),int(date.hour))
    if change.changed: Save.record_event("outfit",{"name":Catalog.name_of(Save.data.wear.outfit)});pet.change("groom",2.5);pet_reward_sparkle=1.8
   Emotion.tick(Save.data.emotion,minf(dt,.2),Save.data,pet.state in ["sit","sleep","hover"],Save.data.quiet)
+  view.fatigue=float(Save.data.pet.fatigue);view.grounded=pet.grounded
+  view.vertical_speed=pet.velocity.y/maxf(.01,pet.scale_factor);view.until_jump=pet.next_jump-pet.state_time
   view.pose=pet.frame_info();view.pet_state="drag" if drag_moved else "groom" if pet_drag and touch_brush else "think" if is_instance_valid(bubble) and bubble.visible and bubble.busy else "talk" if is_instance_valid(bubble) and bubble.visible and not bubble.paused and bubble.shown<bubble.full_reply.length() else "catch_ball" if pet.state=="play" and is_instance_valid(world) and world.last_toy=="ball" and world.waiting_for_throw and world.game else pet.state;view.appearance=Save.data.wear;view.body_variant=body_variant();view.body_weight=float(Save.data.pet.body_weight);view.travel_speed=drag_velocity.length()/pet.scale_factor if drag_moved else travel_speed;view.face=signi(int(pet.velocity.x)) if absf(pet.velocity.x)>5 else pet.direction;view.emotion=Emotion.tag(Save.data.emotion);view.dragging=drag_moved;view.tilt=drag_tilt;view.landing=pet.landing_time;view.sparkle=pet_reward_sparkle;view.dizziness=float(Save.data.pet.dizziness)
  queue_redraw()
  if "--capture" in OS.get_cmdline_user_args() and time>5 and not screen_shot:

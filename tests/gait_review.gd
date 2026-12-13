@@ -27,13 +27,13 @@ func _ready():
  for i in range(outfits.size()):
   for side in [-1,1]:
    var v=View.new()
-   v.frames=frames;v.appearance.outfit=outfits[i];v.face=side;v.pet_state="sprint"
+   v.frames=frames;v.appearance.outfit=outfits[i];v.face=side;v.last_face=side;v.pet_state="sprint"
    v.position=Vector2((i%4)*432+(216 if side>0 else 0),int(i/4)*252)
    board.add_child(v);v.set_process(false);v.animation.blend=1;actors.append(v)
  for action in ["walk","sprint"]:
   for phase in range(24):
    for v in actors:
-    v.pet_state=action;v.stride_phase=phase/24.0;v.prepare_sprite();v.queue_redraw()
+    v.pet_state=action;v.stride_phase=phase/24.0;v.run_mix=0 if action=="walk" else 1;v.motion_time=1;v.travel_speed=0;v._process(0);v.queue_redraw()
     if not "--raw" in OS.get_cmdline_user_args() and v.current_sprite.gait_frame!=phase:failures+=1
     var rect=v.current_sprite.rect
     if v.current_sprite.flip!=((action=="sprint" or v.current_sprite.has("runner")) and v.face<0) or not Rect2(0,0,216,252).encloses(rect):failures+=1
@@ -51,6 +51,11 @@ func _ready():
      var sub=img.get_region(Rect2i((i%4)*432+216*side,int(i/4)*252,216,252))
      if sub.get_used_rect().size.y<80:failures+=1
  for v in actors:
+  v.face=-v.face
+  v._process(.045)
+  if not v.current_sprite.get("turn",false):failures+=1
+  for tick in 8:v._process(.04)
+  if v.current_sprite.flip!=(v.face<0) or v.current_sprite.get("turn",false):failures+=1
   v.pet_state="drag";v.dragging=true;v._process(.05)
   var first=v.current_sprite.gait_frame
   v.face=-v.face;v.pose.y=3;v._process(.12)
@@ -63,7 +68,7 @@ func _ready():
   var phase_before=v.stride_phase
   v._process(.2)
   if v.stride_phase!=phase_before:failures+=1
-  v.travel_speed=78;v._process(.25)
+  v.travel_speed=View.Runner.WALK;v._process(.25)
   if not is_equal_approx(v.stride_phase,.25):failures+=1
  var sequence=Image.create(864,378,false,Image.FORMAT_RGBA8)
  for k in range(24):
@@ -71,10 +76,12 @@ func _ready():
    v.pet_state="walk" if k<7 or k in [17,18] else "sprint" if k<17 else "idle"
    v.travel_speed=78 if v.pet_state=="walk" else 165 if k<17 else 0
    if k==0:
-    v.motion_time=0;v.stride_phase=0
+    v.release_time=1.0;v.motion_time=0;v.stride_phase=0
    var before=v.stride_phase
    v._process(1.0/(20 if v.pet_state=="walk" else 24))
    if k<19 and fposmod(v.stride_phase-before,1.0)>.1:failures+=1
+   if k==0 and not v.current_sprite.get("turn",false):failures+=1
+   if k==22 and not v.current_sprite.get("turn",false):failures+=1
    if k==23 and v.current_sprite.has("runner"):failures+=1
   await RenderingServer.frame_post_draw
   if k in [19,20,21] and not actors[15].current_sprite.has("runner"):failures+=1

@@ -19,6 +19,9 @@ var stride_sets={}
 var run_mix=-1.0
 var motion_time=0.0
 var stopping={}
+var swing=0.0
+var swing_speed=0.0
+var release_time=1.0
 static var gait_offsets=JSON.parse_string(FileAccess.get_file_as_string("res://assets/life_actions/gait_offsets.json"))
 func gait_frames(id: String,left: bool,walk: bool) -> Dictionary:
  var key=id+str(left)+str(walk)
@@ -122,15 +125,150 @@ func _ready():
  var matte=Shader.new()
  matte.code="""shader_type canvas_item;
  varying vec4 tint;
- void vertex() { tint = COLOR; }
+ uniform vec4 follow;
+ uniform vec3 neck;
+ uniform vec3 eyelid;
+ varying float body;
+ void vertex() {
+  tint=COLOR;
+  body=0.0;
+  if (COLOR.r<0.01 && COLOR.g<0.01 && COLOR.b<0.01) {
+   body=1.0;
+   tint=vec4(1.0);
+   vec2 p=VERTEX;
+   // Rotate the skull about the collar. Only the neck blends into the torso.
+   vec2 joint=vec2(2.0,-43.0);
+   float head=1.0-smoothstep(-61.0,-37.0,p.y);
+   float c=cos(neck.z);
+   float sn=sin(neck.z);
+   vec2 skull=joint+mat2(vec2(c,sn),vec2(-sn,c))*(p-joint)+neck.xy;
+   VERTEX=mix(p,skull,head);
+   float rear=smoothstep(18.0,85.0,-p.x);
+   float hair=rear*(1.0-smoothstep(-63.0,-35.0,p.y));
+   float tail=rear*smoothstep(-66.0,-28.0,p.y);
+   float hem=smoothstep(-23.0,16.0,p.y)*(1.0-rear);
+   VERTEX.y+=dot(vec3(hair,tail,hem),follow.xyz);
+   VERTEX.x+=hem*follow.w-hair*follow.x*0.33;
+  }
+ }
  void fragment() {
   vec4 pixel = texture(TEXTURE, UV);
+  if(body>0.5 && eyelid.z>0.0) {
+   vec2 d=UV/TEXTURE_PIXEL_SIZE-eyelid.xy;
+   float mask=1.0-smoothstep(0.77,1.0,length(d/vec2(15.0,18.0)));
+   float lash=1.0-smoothstep(1.0,3.0,abs(d.y-4.0+0.042*d.x*d.x));
+   pixel.rgb=mix(pixel.rgb,mix(vec3(1.0,.875,.82),vec3(.22,.145,.255),lash),mask*eyelid.z);
+  }
   pixel.a *= smoothstep(0.14, 0.38, pixel.a);
   COLOR = pixel * tint;
  }"""
  var skin=ShaderMaterial.new()
  skin.shader=matte
  material=skin
+const Motion=preload("res://scripts/default_motion.gd")
+const AIR_PATH="res://assets/motion/airborne.png"
+var rig
+var fatigue=0.0
+var grounded=true
+var vertical_speed=0.0
+var until_jump=1.0
+var turn_left=0.0
+var last_face=1
+var turn_stage=-1
+
+func flight_pose():
+ if not grounded:return 5 if vertical_speed< -155 else 7 if vertical_speed>155 else 6
+ if landing>.08:return 8
+ if landing>0:return 3
+ if until_jump>0 and until_jump<.24:return 4 if until_jump<.12 else 3
+ return -1
+
+func sync_motion(dt):
+ var id=str(appearance.outfit)
+ var held=dragging or pet_state=="drag"
+ var gait=current_sprite.has("runner") and not held
+ if gait and last_face!=face and motion_time>.24:turn_left=.30
+ if not gait:turn_left=0
+ last_face=face
+ turn_left=maxf(0,turn_left-dt)
+ turn_stage=-1
+ if turn_left>0:
+  turn_stage=clampi(int(absf(turn_left-.15)*20),0,2)
+  current_sprite.flip=(face>0 if turn_left>.15 else face<0)
+  current_sprite.turn=true
+ elif gait and current_sprite.get("turn",false):
+  turn_stage=clampi(int(motion_time*27),0,2) if pet_state in TRAVEL else 1
+ var rest=pet_state in ["idle","sit","sleep","jumping"]
+ var active=not held and (gait or (id=="" and rest and not (pet_state=="idle" and emotion in ["anger","sadness"])))
+ if not active:
+  if previous_sprite.has("rigged"):
+   previous_sprite={};animation.blend=1
+  if rig!=null:rig.visible=false
+  return
+ if rig==null:
+  rig=Motion.new();rig.external=true;rig.auto_loop=false;rig.show_behind_parent=true
+  add_child(rig)
+ rig.visible=id==""
+ rig.mood=1.0 if emotion=="joy" else -.55 if emotion in ["anger","sadness"] else 0.0
+ rig.fatigue=clampf(fatigue/100.0,0.0,1.0)
+ rig.body_scale=1.0+.045*clampf((body_weight-50)/30,-1,1)
+ rig.face=(-1 if current_sprite.flip else 1) if gait else 1
+ rig.action=(2 if current_sprite.pace>.5 else 1) if gait else {"sit":4,"sleep":5,"jumping":3}.get(pet_state,0)
+ rig.next_action=-1;rig.turn=turn_stage;rig.jump_frame=flight_pose()
+ rig.phase=current_sprite.phase if gait else 0
+ rig.run=current_sprite.pace if gait else 0.0
+ rig.travel=current_sprite.get("motion",1.0) if gait else 0.0
+ if gait or rig.action==3:rig.sit=0;rig.sleep=0
+ rig.advance(minf(dt,.08))
+ if rig.visible:
+  current_sprite.rigged=true
+  previous_sprite={};animation.blend=1
+  if not gait:current_sprite.rect=Rect2(9,15 if pet_state=="jumping" else 32,198,231 if pet_state=="jumping" else 214)
+
+func routine_pose(id):
+ if id=="":return null
+ if pet_state=="sleep":
+  if state_clock<.24:return outfit_frame(id,2)
+  if state_clock<.65:return life_frame(id,11)
+  return outfit_frame(id,3) if id in ["mint","winter","spring","sailor","secret_fengguan","secret_moonlaurel"] else life_frame(id,10)
+ if pet_state=="sit" and state_clock<.14:return outfit_frame(id,0)
+ if pet_state=="wake" and state_clock<.35:return life_frame(id,11)
+ if pet_state=="greet":return outfit_frame(id,1) if state_clock<.67 else extra_frame(id,7)
+ if pet_state=="catch_ball":return extra_frame(id,6 if fmod(state_clock,1.3)<.82 else 7)
+ if pet_state=="play" or pet_state=="paw":return extra_frame(id,7 if fmod(state_clock,.92)<.54 else 4)
+ if pet_state=="winded":return life_frame(id,11)
+ if pet_state=="jumping":
+  var f=flight_pose()
+  if f in [5,6,7]:
+   if not sheets.has(AIR_PATH):sheets[AIR_PATH]=load(AIR_PATH)
+   var key="air:"+id
+   if not regions.has(key):
+    var tile=AtlasTexture.new()
+    var i=Runner.IDS.find(id)
+    tile.atlas=sheets[AIR_PATH]
+    tile.region=Rect2(320*(i%3),int(i/3)*320,318,319)
+    regions[key]=tile
+   return regions[key]
+  return outfit_frame(id,2 if f in [4,8] else 0)
+ return null
+
+func routine_movement():
+ var t=state_clock
+ var lean=0.0
+ var lift=0.0
+ match pet_state:
+  "idle","sit","sleep","lie","sleepy","sad_rest":
+   lift=-.8*(1-cos(t*(1.5 if pet_state in ["sleep","lie"] else 2.3)))
+   lean=.009*sin(t*1.7)
+  "groom","wash","pet","soothe","ear":lean=.034*sin(t*5);lift=-1.8*absf(sin(t*3))
+  "work","read","write","computer","think","slack","talk","look","icon_watch":lean=.017*sin(t*2.8);lift=-1.4*absf(sin(t*2.1))
+  "feed","drink","yawn","wake","winded":lean=.023*sin(t*3.2);lift=-2.4*absf(sin(t*2))
+  "greet","tail","stretch","play","paw","catch_ball","aerobic","caught":lean=.035*sin(t*5.5);lift=-4*absf(sin(t*3.6))
+  "sulk","dizzy":lean=.039*sin(t*4.2)
+  "jumping","rope":lean=.02*clampf(vertical_speed/350,-1,1)
+ return Vector2(lean,lift)
+
+
 func _process(dt):
  elapsed+=dt;state_clock+=dt
  var key=pet_state+":"+str(appearance.outfit)
@@ -142,6 +280,13 @@ func _process(dt):
  animation.advance(key,dt)
  if dragging or pet_state=="drag" or pet_state in TRAVEL or previous_sprite.has("gait_frame") or previous_sprite.has("held"):
   previous_sprite={};animation.blend=1
+ if was_held and not dragging:release_time=0.0
+ else:release_time+=dt
+ for step in range(4):
+  var h=minf(dt,.08)/4
+  swing_speed+=((tilt if dragging else 0.0)-swing)*185*h
+  swing_speed*=exp(-14*h)
+  swing+=swing_speed*h
  if dragging:
   run_mix=-1.0
   if not was_held:held_clock=0
@@ -152,31 +297,39 @@ func _process(dt):
   var rate=travel_speed if travel_speed>=0 else (68.0 if pet_state=="walk" else 165.0)
   var goal=0.0 if pet_state in ["walk","shelter","follow"] else 1.0
   run_mix=goal if run_mix<0 else move_toward(run_mix,goal,dt*5)
-  stride_phase=fposmod(stride_phase+dt*rate/lerpf(78,Runner.STRIDE,run_mix),1.0)
+  stride_phase=fposmod(stride_phase+dt*rate/lerpf(Runner.WALK,Runner.STRIDE,run_mix),1.0)
  else:
   stride_phase=0.0;run_mix=-1.0
  was_held=dragging
  motion_time=motion_time+dt if pet_state in TRAVEL and not dragging else 0.0
  if not stopping.is_empty() and state_clock<.13 and not dragging:
   current_sprite=stopping.duplicate()
+  current_sprite.turn=state_clock>=.075
   current_sprite.motion=stopping.get("motion",1.0)*(1-smoothstep(0,.13,state_clock))
   previous_sprite={};animation.blend=1
  else:
   stopping={}
   prepare_sprite()
   if current_sprite.has("runner") and not dragging:
-   current_sprite.motion=smoothstep(0,.13,motion_time)
+   current_sprite.turn=motion_time<.105 and travel_speed>0
+   current_sprite.motion=smoothstep(.075,.22,motion_time)
+  elif release_time<.10 and pet_state=="idle":
+   current_sprite=Runner.sprite(str(appearance.outfit),0,face)
+   current_sprite.pace=0.0;current_sprite.turn=true
+ sync_motion(dt)
  var offset=Vector2.ZERO;var angle=0.0
- if pet_state in ["work","read","write","computer","think"]:offset.y=sin(elapsed*2)*.6
- if pet_state=="slack":angle=sin(elapsed*1.3)*.025
- elif pet_state=="caught":angle=sin(minf(state_clock,1)*PI*2)*.035
- elif pet_state in ["rope","jumping","aerobic"]:angle=sin(elapsed*5)*.035
- elif pet_state=="roll":angle=sin(state_clock*2)*.14
+ if not current_sprite.has("rigged") and not current_sprite.has("runner") and not dragging:
+  var move=routine_movement()
+  angle=move.x;offset.y=move.y
+ if pet_state=="roll":angle=sin(state_clock*2)*.11
  var pivot=Vector2(108,160);var fit=1.0
  if dragging:
-  angle=clampf(tilt*.62+face*.032*sin(held_clock*6.0),-.11,.11)
+  angle=clampf(swing*.67+face*.032*sin(held_clock*6.0),-.11,.11)
   offset.y=-5+2*cos(held_clock*6)
   pivot=Vector2(108,145)
+ elif release_time<.32:
+  offset.y=-7*exp(-10*release_time)*cos(22*release_time)
+  angle=swing*.35
  for sprite in [current_sprite,previous_sprite if animation.blend<1 else {}]:
   if sprite.is_empty():continue
   if dragging and sprite.has("runner"):continue
@@ -273,11 +426,15 @@ func prepare_sprite():
    current_sprite.rect=Rect2(12,43,192,198)
   body_variant=variant
   return
+ if id=="" and pet_state in ["idle","sit","sleep","jumping"] and not (pet_state=="idle" and emotion in ["anger","sadness"]) and not dragging:
+  current_sprite={"rect":Rect2(9,32,198,214),"flip":false,"rigged":true}
+  return
  var texture: Texture2D
  var reference: Texture2D
  var previous_variant=body_variant;body_variant="normal"
  var daily={"read":0,"work":1,"write":1,"computer":2,"wash":3,"drink":4,"yawn":5,"wake":6,"lie":7,"rope":8,"aerobic":9,"roll":10,"sleepy":11,"slack":0,"caught":6}
- if daily.has(pet_state):texture=life_frame(id,int(daily[pet_state]))
+ texture=routine_pose(id)
+ if texture==null and daily.has(pet_state):texture=life_frame(id,int(daily[pet_state]))
  if id!="" and not Catalog.item(id).is_empty():
   var index=3 if pet_state in ["sleep","sleepy"] else 2 if pet_state in ["hover","sit","work","read","write","computer","slack","drink","lie","icon_watch","dizzy","winded"] else 1 if pet_state in ["pet","soothe","feed","greet","ear","play","paw","caught"] or emotion=="joy" else 0
   var extra=-1
@@ -291,10 +448,8 @@ func prepare_sprite():
    elif pet_state in ["ear","look","icon_watch","think","talk"]:extra=6
    elif pet_state=="tail":extra=7
   if pet_state=="talk":
-   texture=outfit_frame(id,1 if int(state_clock*4)%4 in [1,2] else 0)
-  if id=="mint":
-   if pet_state=="greet":texture=full_frame(id,29 if int(state_clock*5)%2==0 else 15)
-   elif pet_state=="sit":texture=full_frame(id,30)
+   texture=outfit_frame(id,0)
+  if id=="mint" and texture==null and pet_state=="sit":texture=full_frame(id,30)
   if texture==null:texture=extra_frame(id,extra) if extra>=0 else outfit_frame(id,index)
   reference=outfit_frame(id,0)
  else:
@@ -324,7 +479,10 @@ func prepare_sprite():
  if daily.has(pet_state) and id in ["knit","stars","sakura","summer","autumn","velvet","noir"]:
   # Smaller source cells in these daily sheets. Preserve seated/lying proportions.
   factor=minf(factor*1.32,minf(194.0/texture.get_width(),199.0/texture.get_height()))
+ if pet_state in ["sleep","sleepy"] and id in ["summer","knit","stars","sakura","velvet","noir","autumn"]:
+  factor=minf(factor*1.095,minf(190.0/texture.get_width(),198.0/texture.get_height()))
  if id=="" and pet_state=="read" and not dragging:factor=176.0/470.0
+ if pet_state=="jumping" and id!="" and flight_pose() in [5,6,7]:factor=180.0/319.0
  var size=texture.get_size()*factor
  var bob=sin(elapsed*2)*1.1 if pet_state in ["sleep","hover","icon_watch","lie"] else sin(elapsed*4)*1.5 if pet_state=="drink" else 0.0
  current_sprite={"texture":texture,"rect":Rect2(Vector2(108-size.x/2,248-size.y+bob),size),"flip":false}
@@ -338,7 +496,7 @@ func warp_point(point: Vector2) -> Vector2:
  point.x+=(point.x-108)*strength*.22*vertical*horizontal
  return point
 func draw_sprite(sprite: Dictionary,alpha=1.0):
- if sprite.is_empty() or alpha<=0:return
+ if sprite.is_empty() or alpha<=0 or sprite.has("rigged"):return
  if sprite.has("runner"):
   Runner.draw(self,sprite,alpha)
   return
@@ -367,11 +525,14 @@ func _draw():
  if pet_state in ["float","hover","icon_watch","follow"]:
   var cloud=PackedVector2Array([Vector2(65,245),Vector2(87,236),Vector2(132,236),Vector2(153,245),Vector2(132,251),Vector2(87,251)])
   draw_colored_polygon(cloud,Color(.45,.82,1,.32)); draw_polyline(cloud,Color(.7,.94,1,.75),1)
- if current_sprite.is_empty():prepare_sprite()
+ if current_sprite.is_empty():
+  prepare_sprite()
+  sync_motion(0)
  var id=str(appearance.get("outfit",""))
  var blend=smoothstep(0,1,animation.blend)
  if blend<1 and not dragging:draw_sprite(previous_sprite,1-blend)
  draw_sprite(current_sprite,blend if not previous_sprite.is_empty() and not dragging else 1.0)
+ expressions(id)
  if pet_state=="dizzy" or dizziness>=35:
   for i in range(3):
    var a=elapsed*2+i*TAU/3;draw_circle(Vector2(110,62)+Vector2(cos(a)*27,sin(a)*7),2.3,Color("d5e7ff"))
@@ -385,7 +546,7 @@ func _draw():
  if pet_state=="winded":
   draw_arc(Vector2(147,153),7,-.7,1,12,Color(.7,.88,1,.5+sin(elapsed*4)*.2),1.4)
  if pet_state=="sleep":
-  draw_arc(Vector2(165,60+sin(elapsed)*3),5,-.4,2.4,8,Color("c2eefe"),2)
+  draw_arc(Vector2(164,clampf(current_sprite.rect.position.y+5,70,150)+sin(elapsed)*3),5,-.4,2.4,8,Color("c2eefe"),2)
  if emotion=="anger" and not dragging:
   var p=Vector2(152,80); draw_line(p+Vector2(-4,-4),p+Vector2(-1,-1),Color("f2b8bd"),2); draw_line(p+Vector2(4,4),p+Vector2(1,1),Color("f2b8bd"),2)
  if emotion=="sadness" and not dragging: draw_circle(Vector2(150,110),2.5,Color("93caff"))
@@ -393,6 +554,47 @@ func _draw():
   for i in range(4):
    var angle=elapsed+i*TAU/4; var p=Vector2(108,140)+Vector2(cos(angle)*70,sin(angle)*65)
    draw_line(p-Vector2(3,0),p+Vector2(3,0),Color("daf7ff"),1.5); draw_line(p-Vector2(0,3),p+Vector2(0,3),Color("daf7ff"),1.5)
+
+# Eye centres and lip anchor in the 216x252 standing pose. Keep expression timing separate from the body.
+const FEATURES={
+ "mint":[111,131,125,121,135],"knit":[110,132,112,121,123],
+ "stars":[111,134,114,123,126],"sakura":[112,135,113,124,125],
+ "sailor":[110,134,132,123,143],"spring":[111,135,127,124,140],
+ "summer":[101,125,115,114,127],"autumn":[115,138,118,128,130],
+ "winter":[112,135,127,124,138],"velvet":[118,139,108,131,119],
+ "noir":[113,137,114,126,126],"secret_fengguan":[116,139,135,129,146],
+ "secret_moonlaurel":[117,139,126,128,138]}
+
+func expressions(id):
+ if dragging or animation.blend<.98 or current_sprite.has("runner"):return
+ if pet_state in ["idle","talk"] and FEATURES.has(id) and (pet_state=="talk" or emotion not in ["anger","sadness","joy"]):
+  var a=FEATURES[id]
+  var period=3.72-.006*fatigue
+  if fmod(elapsed+1.72,period)<.14+.0006*fatigue:
+   for x in [a[0],a[1]]:
+    var c=Vector2(x,a[2])
+    draw_circle(c,6.4,Color("ffe1ce"),true,-1,true)
+    draw_arc(c-Vector2(0,5),7.2,.72,2.42,10,Color("56364e"),1.7,true)
+  if pet_state=="talk":
+   var open=absf(sin(state_clock*12)*cos(state_clock*4.1))
+   var lip=Vector2(a[3],a[4])
+   draw_circle(lip,4.3,Color("ffe1cf"),true,-1,true)
+   draw_set_transform(lip,0,Vector2(1,.18+.76*open))
+   draw_circle(Vector2.ZERO,3.15,Color("913e53"),true,-1,true)
+   draw_circle(Vector2(0,1),1.85,Color("f99998"),true,-1,true)
+   draw_set_transform(Vector2.ZERO)
+ if pet_state=="read" and id!="":
+  var u=clampf((fmod(state_clock,5)-4.32)/.68,0,1)
+  if u>0:
+   var c=Vector2(114,156)
+   var corner=Vector2(cos(PI*u)*15,-sin(PI*u)*11)
+   if absf(corner.x)>1:
+    draw_colored_polygon(PackedVector2Array([c,c+corner,c+corner+Vector2(0,13),c+Vector2(0,13)]),Color(.97,.95,.87,.86))
+ if pet_state in ["drink","wash"] and state_clock<1.8:
+  for i in 3:
+   var q=fmod(state_clock*1.3+i*.33,1)
+   draw_circle(Vector2(136+q*9,172-q*20),1.9,Color(.7,.88,1,1-q),true,-1,true)
+
 
 func bowl_style() -> StyleBoxFlat:
  var result=StyleBoxFlat.new();result.bg_color=Color("3e819c");result.set_corner_radius_all(7);return result
@@ -406,7 +608,7 @@ func visible_polygon() -> PackedVector2Array:
    if bool(sprite.get("flip",false)):point.x=216-point.x
    points.append(get_transform()*point)
  var effects=[]
- if pet_state=="sleep":effects.append(Rect2(150,48,30,30))
+ if pet_state=="sleep":effects.append(Rect2(150,60,30,100))
  if pet_state=="dizzy" or dizziness>=35:effects.append(Rect2(76,48,68,28))
  if sparkle>0 or emotion=="joy":effects.append(Rect2(31,68,154,144))
  if pet_state in ["float","hover","icon_watch","follow"]:effects.append(Rect2(62,232,94,20))

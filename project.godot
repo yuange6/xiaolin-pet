@@ -1,7 +1,7 @@
 config_version=5
 [application]
 config/name="小凛物语 · 霜星之约"
-config/version="5.0.1-rc.10"
+config/version="5.0.1-rc.11"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 [autoload]
