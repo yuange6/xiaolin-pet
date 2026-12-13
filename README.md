@@ -1,6 +1,6 @@
 # 小凛物语 · V5.0
 
-**[下载 Windows x64 版](https://github.com/yuange6/xiaolin-pet/releases/download/v5.0.1-rc.11/XiaolinPet-5.0.1-rc.11-Windows.zip)**　·　[5.0.1-rc.11 候选版说明与校验文件](https://github.com/yuange6/xiaolin-pet/releases/tag/v5.0.1-rc.11)
+**[下载 Windows x64 版](https://github.com/yuange6/xiaolin-pet/releases/download/v5.0.1-rc.12/XiaolinPet-5.0.1-rc.12-Windows.zip)**　·　[5.0.1-rc.12 候选版说明与校验文件](https://github.com/yuange6/xiaolin-pet/releases/tag/v5.0.1-rc.12)
 
 Windows AI 桌宠，基于 Godot 4.7.2。保留原有狐耳人物和十套服装，新增薄荷雏菊茶裙和两套隐藏款。打开衣箱点击「领取薄荷茶裙」即可穿上。饰品改为三种融入服装原画的造型细节。
 
@@ -41,7 +41,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 **本地安装**　将脚本和 Windows ZIP 存放在同一文件夹，先用 `Get-FileHash` 与发布页的 `SHA256SUMS.txt` 核对安装包，再运行以下命令。
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -LocalZip .\XiaolinPet-5.0.1-rc.11-Windows.zip
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -LocalZip .\XiaolinPet-5.0.1-rc.12-Windows.zip
 ```
 
 可附加 `-Startup` 创建开机快捷方式，或 `-NoLaunch` 只安装。隔离验证使用 `-InstallDir <测试目录> -NoShortcuts -NoLaunch`。

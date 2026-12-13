@@ -127,10 +127,13 @@ func _ready():
  varying vec4 tint;
  uniform vec4 follow;
  uniform vec3 neck;
+ uniform bool replace_head=false;
+ varying vec2 bind_pos;
  uniform vec3 eyelid;
  varying float body;
  void vertex() {
   tint=COLOR;
+  bind_pos=VERTEX;
   body=0.0;
   if (COLOR.r<0.01 && COLOR.g<0.01 && COLOR.b<0.01) {
    body=1.0;
@@ -153,7 +156,11 @@ func _ready():
  }
  void fragment() {
   vec4 pixel = texture(TEXTURE, UV);
-  if(body>0.5 && eyelid.z>0.0) {
+  if(body>0.5 && replace_head) {
+   float skull=smoothstep(-32.,-20.,bind_pos.x)*(1.-smoothstep(-52.,-44.,bind_pos.y));
+   pixel.a*=1.-max(skull,1.-smoothstep(-98.,-88.,bind_pos.y));
+  }
+  if(body>0.5 && !replace_head && eyelid.z>0.0) {
    vec2 d=UV/TEXTURE_PIXEL_SIZE-eyelid.xy;
    float mask=1.0-smoothstep(0.77,1.0,length(d/vec2(15.0,18.0)));
    float lash=1.0-smoothstep(1.0,3.0,abs(d.y-4.0+0.042*d.x*d.x));
@@ -168,6 +175,7 @@ func _ready():
 const Motion=preload("res://scripts/default_motion.gd")
 const AIR_PATH="res://assets/motion/airborne.png"
 var rig
+var walk_face
 var fatigue=0.0
 var grounded=true
 var vertical_speed=0.0
@@ -317,6 +325,10 @@ func _process(dt):
    current_sprite=Runner.sprite(str(appearance.outfit),0,face)
    current_sprite.pace=0.0;current_sprite.turn=true
  sync_motion(dt)
+ if pet_state in ["walk","shelter","follow"] and walk_face==null:
+  walk_face=preload("res://scripts/walk_face.gd").new()
+  add_child(walk_face)
+ if walk_face!=null:walk_face.update_face(self,dt)
  var offset=Vector2.ZERO;var angle=0.0
  if not current_sprite.has("rigged") and not current_sprite.has("runner") and not dragging:
   var move=routine_movement()

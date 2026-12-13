@@ -53,6 +53,7 @@ var sleep=0.0
 var next_action=-1
 
 var auto_loop=true
+var walk_head=false
 var external=false
 var jump_frame=-1
 var body_scale=1.0
@@ -221,11 +222,11 @@ func front_idle():
  var neck_height=[353,299,253][choice-12]
  var sy=(base.y-neck.y+4)/neck_height
  part(4,base+Vector2(-29,-38+down*8),Vector2(.166,.18),springs.y+.08*sin(clock*2))
- part(3,neck+Vector2(6,-26),Vector2(.208,.255),-.32+springs.x)
+ part(3,neck+Vector2(6,-22),Vector2(.18,.225),-.32+springs.x)
  part(choice,base,Vector2((.322+down*.053)*body_scale,sy),.012*sin(clock*1.5))
  var tired=fatigue>.63 and fmod(clock,4.0)>.29 and fmod(clock,4.0)<1.4
  var eye=10 if blink or sleep>.035 or (mood>.5 and fmod(clock,3.2)<.53) else 11 if tired else 9
- part(eye,neck,Vector2(.298,.298),lean-.17*sleep)
+ part(eye,neck,Vector2(.25,.25),lean-.17*sleep)
 
 func foot(p):
  var stance=lerpf(.56,.36,run)
@@ -279,7 +280,7 @@ func side():
   if not far:
    part(5,root+Vector2(0,-16),Vector2(.228*body_scale,.158),springs.z)
    part(6,waist,Vector2(.19,.20),angle)
-   part(1 if blink else 0,neck,Vector2(.275,.275),head_angle)
+   if not walk_head:part(1 if blink else 0,neck,Vector2(.275,.275),head_angle)
   var p=phase+(.5 if far else 0)
   var col=FAR if far else NEAR
   var upper=(-.23-lerpf(.63,1.03,run)*cos(TAU*(p+.025)))*force
